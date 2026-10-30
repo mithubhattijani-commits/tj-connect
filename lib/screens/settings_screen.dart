@@ -1,0 +1,331 @@
+import 'dart:io';
+
+import 'package:flutter/material.dart';
+import 'package:image_picker/image_picker.dart';
+import 'package:package_info_plus/package_info_plus.dart';
+import 'package:tj_connect/l10n/strings.dart';
+import 'package:tj_connect/models/app_user.dart';
+import 'package:tj_connect/screens/splash_screen.dart';
+import 'package:tj_connect/services/app_hide_service.dart';
+import 'package:tj_connect/services/auth_service.dart';
+import 'package:tj_connect/services/update_service.dart';
+import 'package:tj_connect/theme.dart';
+import 'package:tj_connect/widgets/user_avatar.dart';
+
+/// Profile, App Hide, update check, sign out, about.
+class SettingsScreen extends StatefulWidget {
+  const SettingsScreen({super.key});
+
+  @override
+  State<SettingsScreen> createState() => _SettingsScreenState();
+}
+
+class _SettingsScreenState extends State<SettingsScreen> {
+  final _username = TextEditingController();
+  final _hidePass = TextEditingController();
+  final _unhidePass = TextEditingController();
+  final _picker = ImagePicker();
+  bool _hideHasPassword = false;
+  bool _hidden = false;
+  bool _busyPhoto = false;
+  String _version = '';
+
+  @override
+  void initState() {
+    super.initState();
+    _refreshHideState();
+    PackageInfo.fromPlatform().then((info) {
+      if (mounted) {
+        setState(() => _version =
+            '${info.version}+${info.buildNumber}');
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    _username.dispose();
+    _hidePass.dispose();
+    _unhidePass.dispose();
+    super.dispose();
+  }
+
+  Future<void> _refreshHideState() async {
+    final has = await AppHideService.hasPassword();
+    final hidden = await AppHideService.isHidden();
+    if (mounted) {
+      setState(() {
+        _hideHasPassword = has;
+        _hidden = hidden;
+      });
+    }
+  }
+
+  void _snack(String msg) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
+  }
+
+  Future<void> _saveUsername() async {
+    final v = _username.text.trim();
+    if (v.isEmpty) return;
+    final err = await AuthService.updateUsername(v);
+    if (!mounted) return;
+    _snack(err ?? S.done);
+    if (err == null) _username.clear();
+  }
+
+  Future<void> _changePhoto() async {
+    final picked = await _picker.pickImage(
+      source: ImageSource.gallery,
+      imageQuality: 80,
+      maxWidth: 512,
+    );
+    if (picked == null || !mounted) return;
+    setState(() => _busyPhoto = true);
+    final err = await AuthService.updatePhoto(File(picked.path));
+    if (mounted) setState(() => _busyPhoto = false);
+    _snack(err ?? S.done);
+  }
+
+  Future<void> _hide() async {
+    final pass = _hidePass.text;
+    if (pass.length < 4) {
+      _snack(S.errPasswordShort);
+      return;
+    }
+    final err = await AppHideService.hide(pass);
+    _hidePass.clear();
+    await _refreshHideState();
+    _snack(err ?? S.appHidden);
+  }
+
+  Future<void> _unhide() async {
+    final err =
+        await AppHideService.unhide(_unhidePass.text);
+    _unhidePass.clear();
+    await _refreshHideState();
+    _snack(err ?? S.appUnhidden);
+  }
+
+  Future<void> _signOut() async {
+    await AuthService.signOut();
+    if (!mounted) return;
+    Navigator.of(context).pushAndRemoveUntil(
+      MaterialPageRoute<void>(
+          builder: (_) => const SplashScreen()),
+      (_) => false,
+    );
+  }
+
+  Widget _section(String title, List<Widget> children) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 20, 16, 4),
+          child: Text(
+            title,
+            style: TextStyle(
+              fontWeight: FontWeight.bold,
+              color: Theme.of(context).colorScheme.primary,
+            ),
+          ),
+        ),
+        Card(
+          margin:
+              const EdgeInsets.symmetric(horizontal: 12),
+          child: Column(children: children),
+        ),
+      ],
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      body: StreamBuilder<AppUser?>(
+        stream: AuthService.userStream,
+        builder: (context, snap) {
+          final user = snap.data;
+          return ListView(
+            children: [
+              // ---- Profile ----
+              _section(S.profile, [
+                ListTile(
+                  leading: UserAvatar(
+                    name: user?.username ?? '?',
+                    photoUrl: user?.photoUrl,
+                    radius: 28,
+                  ),
+                  title: Text(user?.username ?? '…'),
+                  subtitle:
+                      Text(user?.email ?? '', maxLines: 1),
+                  trailing: _busyPhoto
+                      ? const SizedBox(
+                          width: 20,
+                          height: 20,
+                          child: CircularProgressIndicator(
+                              strokeWidth: 2),
+                        )
+                      : IconButton(
+                          icon: const Icon(Icons.camera_alt),
+                          tooltip: S.changePhoto,
+                          onPressed: _changePhoto,
+                        ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: TextField(
+                          controller: _username,
+                          decoration: const InputDecoration(
+                            labelText: S.editUsername,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      FilledButton(
+                        onPressed: _saveUsername,
+                        child: const Text(S.save),
+                      ),
+                    ],
+                  ),
+                ),
+              ]),
+              // ---- App Hide ----
+              _section(S.appHide, [
+                const Padding(
+                  padding: EdgeInsets.fromLTRB(16, 12, 16, 4),
+                  child: Text(S.appHideDesc),
+                ),
+                if (_hidden)
+                  const ListTile(
+                    leading: Icon(Icons.visibility_off,
+                        color: Colors.orange),
+                    title: Text('ایپ اس وقت چھپی ہوئی ہے'),
+                  ),
+                if (!_hideHasPassword)
+                  Padding(
+                    padding:
+                        const EdgeInsets.fromLTRB(16, 4, 16, 12),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: TextField(
+                            controller: _hidePass,
+                            obscureText: true,
+                            decoration: const InputDecoration(
+                              labelText: S.newPassword,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        FilledButton(
+                          onPressed: _hide,
+                          child: const Text(S.hideNow),
+                        ),
+                      ],
+                    ),
+                  )
+                else
+                  Padding(
+                    padding:
+                        const EdgeInsets.fromLTRB(16, 4, 16, 12),
+                    child: Column(
+                      crossAxisAlignment:
+                          CrossAxisAlignment.stretch,
+                      children: [
+                        if (!_hidden)
+                          Row(
+                            children: [
+                              Expanded(
+                                child: TextField(
+                                  controller: _hidePass,
+                                  obscureText: true,
+                                  decoration:
+                                      const InputDecoration(
+                                    labelText: S.enterPassword,
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              FilledButton(
+                                onPressed: _hide,
+                                child: const Text(S.hideNow),
+                              ),
+                            ],
+                          ),
+                        const SizedBox(height: 8),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: TextField(
+                                controller: _unhidePass,
+                                obscureText: true,
+                                decoration:
+                                    const InputDecoration(
+                                  labelText: S.enterPassword,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            OutlinedButton(
+                              onPressed: _unhide,
+                              child: const Text(S.unhide),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 12),
+                        Container(
+                          padding: const EdgeInsets.all(10),
+                          decoration: BoxDecoration(
+                            color: AppTheme.waGreen
+                                .withValues(alpha: 0.12),
+                            borderRadius:
+                                BorderRadius.circular(8),
+                          ),
+                          child: Text(
+                            S.dialCodeNote,
+                            textDirection: TextDirection.ltr,
+                            textAlign: TextAlign.center,
+                            style: const TextStyle(
+                                fontWeight:
+                                    FontWeight.bold),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+              ]),
+              // ---- Update / about / sign out ----
+              _section(S.about, [
+                ListTile(
+                  leading: const Icon(Icons.system_update),
+                  title: const Text(S.checkUpdate),
+                  onTap: () =>
+                      UpdateService.checkManually(context),
+                ),
+                ListTile(
+                  leading: const Icon(Icons.info_outline),
+                  title: const Text(S.appName),
+                  subtitle: Text('${S.version} $_version'),
+                ),
+                ListTile(
+                  leading: const Icon(Icons.logout,
+                      color: Colors.red),
+                  title: const Text(S.signOut,
+                      style: TextStyle(color: Colors.red)),
+                  onTap: _signOut,
+                ),
+              ]),
+              const SizedBox(height: 24),
+            ],
+          );
+        },
+      ),
+    );
+  }
+}

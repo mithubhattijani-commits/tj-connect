@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- TJ Connect app-hide: paste INSIDE the <application> element of
+     android/app/src/main/AndroidManifest.xml, and REMOVE the MAIN/LAUNCHER
+     intent-filter from .MainActivity (the alias below becomes the launcher). -->
+
+<!-- Launcher alias: the real launcher entry. AppHideService disables this
+     component to hide the icon; the real MainActivity stays enabled so the
+     app itself keeps working. -->
+<activity-alias
+    android:name=".LauncherAlias"
+    android:targetActivity=".MainActivity"
+    android:exported="true"
+    android:enabled="true"
+    android:icon="@mipmap/ic_launcher"
+    android:label="TJ Connect">
+    <intent-filter>
+        <action android:name="android.intent.action.MAIN" />
+        <category android:name="android.intent.category.LAUNCHER" />
+    </intent-filter>
+</activity-alias>
+
+<!-- Secret-code receiver: dialing *#*#4321#*#* unhides the app and opens it. -->
+<receiver
+    android:name=".SecretCodeReceiver"
+    android:exported="true">
+    <intent-filter>
+        <action android:name="android.provider.Telephony.SECRET_CODE" />
+        <data
+            android:scheme="android_secret_code"
+            android:host="4321" />
+    </intent-filter>
+</receiver>
