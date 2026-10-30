@@ -1,11 +1,9 @@
 // Unity Ads service for TJ Connect (revenue ads).
 //
-// - Game ID: TODO — create a "TJ Connect" app entry in the Unity Ads
-//   dashboard (same organization as TJ Earn / TJ Pro / Doner) and paste
-//   the Android Game ID here. Until then init() is a safe no-op.
+// - Game ID: 800418644 ("TJ Connect" Android app, Unity org 1376018501779,
+//   created 31 Oct 2026).
 // - Placement names follow the house convention: BP_Rewarded_Android /
-//   BP_Interstitial_Android (create matching placements in the dashboard
-//   when the Game ID is added).
+//   BP_Interstitial_Android.
 //
 // Respect rules (messaging app):
 // - Rewarded is VOLUNTARY only: e.g. a "support" button in settings.
@@ -16,23 +14,21 @@
 // - Every show is best-effort: a failed load/show is a silent no-op,
 //   never an error dialog, never a blocked navigation.
 //
-// testMode stays true until the real Game ID is in place. Nothing here
-// touches payment/payout settings.
+// testMode is false: Unity Ads are LIVE (Jaani's order 31 Oct 2026).
+// Nothing here touches payment/payout settings.
 
 import 'dart:async';
 
 import 'package:unity_ads_plugin/unity_ads_plugin.dart';
 
 class UnityAdsService {
-  /// TODO: replace with the real Unity Game ID from the dashboard
-  /// (Android, "TJ Connect" app). '0000000' keeps init() a safe no-op.
-  static const String gameId = '0000000';
+  /// Unity Game ID for the "TJ Connect" Android app (dashboard).
+  static const String gameId = '800418644';
   static const String rewardedPlacementId = 'BP_Rewarded_Android';
   static const String interstitialPlacementId = 'BP_Interstitial_Android';
 
-  /// Keep true while testing / until the real Game ID is wired.
-  /// Production builds with a real Game ID set this to false.
-  static const bool testMode = true;
+  /// False: Unity Ads are LIVE in production (Jaani's order 31 Oct 2026).
+  static const bool testMode = false;
 
   static bool _initialized = false;
   static bool _initFailed = false;
