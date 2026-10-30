@@ -17,8 +17,9 @@ class AuthService {
   static final FirebaseFirestore _db = FirebaseFirestore.instance;
 
   static AppUser? _current;
-  // ignore: unused_field — the subscription object must be retained;
-  // dropping the reference would cancel auth-state tracking.
+  // The subscription object must be retained; dropping the reference
+  // would cancel auth-state tracking.
+  // ignore: unused_field
   static StreamSubscription<AppUser?>? _cacheSub;
   static bool _tracking = false;
 
