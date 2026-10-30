@@ -201,29 +201,25 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 ValueListenableBuilder<String>(
                   valueListenable: LanguageService.current,
                   builder: (BuildContext context, String code, _) {
-                    return Column(
-                      children: [
-                        RadioListTile<String>(
-                          title: const Text('اردو'),
-                          value: LanguageService.urdu,
-                          groupValue: code,
-                          onChanged: (String? v) {
-                            if (v != null) {
-                              LanguageService.setLanguage(v);
-                            }
-                          },
-                        ),
-                        RadioListTile<String>(
-                          title: const Text('English'),
-                          value: LanguageService.english,
-                          groupValue: code,
-                          onChanged: (String? v) {
-                            if (v != null) {
-                              LanguageService.setLanguage(v);
-                            }
-                          },
-                        ),
-                      ],
+                    return RadioGroup<String>(
+                      groupValue: code,
+                      onChanged: (String? v) {
+                        if (v != null) {
+                          LanguageService.setLanguage(v);
+                        }
+                      },
+                      child: const Column(
+                        children: [
+                          RadioListTile<String>(
+                            title: Text('اردو'),
+                            value: LanguageService.urdu,
+                          ),
+                          RadioListTile<String>(
+                            title: Text('English'),
+                            value: LanguageService.english,
+                          ),
+                        ],
+                      ),
                     );
                   },
                 ),

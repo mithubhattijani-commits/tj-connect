@@ -230,7 +230,7 @@ class _AuthScreenState extends State<AuthScreen>
           labelColor: Colors.white,
           unselectedLabelColor: Colors.white70,
           indicatorColor: Colors.white,
-          tabs: const [
+          tabs: [
             Tab(text: S.login),
             Tab(text: S.signup),
           ],

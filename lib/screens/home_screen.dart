@@ -114,7 +114,7 @@ class _HomeScreenState extends State<HomeScreen> {
         actions: [
           PopupMenuButton<String>(
             onSelected: _menu,
-            itemBuilder: (_) => const [
+            itemBuilder: (_) => [
               PopupMenuItem(value: 'group', child: Text(S.newGroup)),
               PopupMenuItem(value: 'chat', child: Text(S.newChat)),
               PopupMenuItem(
@@ -149,7 +149,7 @@ class _HomeScreenState extends State<HomeScreen> {
         currentIndex: _index,
         onTap: _selectTab,
         type: BottomNavigationBarType.fixed,
-        items: const [
+        items: [
           BottomNavigationBarItem(
               icon: Icon(Icons.chat), label: S.chats),
           BottomNavigationBarItem(
