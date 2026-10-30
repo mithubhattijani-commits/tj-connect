@@ -122,6 +122,9 @@ class S {
 
   // ---- Updater ----
   static String get noUpdateFound => _t('noUpdateFound');
+  static String get upToDate => _t('upToDate');
+  static String get noInternetForUpdate => _t('noInternetForUpdate');
+  static String get updateFileNotFound => _t('updateFileNotFound');
   static String get installManuallyNote =>
       _t('installManuallyNote');
   static String get updateReadyNote => _t('updateReadyNote');
@@ -249,6 +252,10 @@ const Map<String, String> _ur = {
   'errUnhideFailed': 'بحال کرنے میں خرابی',
   'noUpdateFound':
       'کوئی نیا ورژن نہیں ملا۔ انٹرنیٹ یا اپ ڈیٹ فائل نہ ملنے پر بھی یہی دکھتا ہے۔',
+  'upToDate': 'آپ کا ایپ اپ ٹو ڈیٹ ہے۔',
+  'noInternetForUpdate':
+      'انٹرنیٹ کنکشن نہیں ہے — چیک کرنے کے لیے انٹرنیٹ آن کریں۔',
+  'updateFileNotFound': 'اپ ڈیٹ فائل نہیں ملی — بعد میں کوشش کریں۔',
   'installManuallyNote':
       'انسٹال کرنے کے لیے آپ کو خود Install دبانا ہوگا — ایپ خود بخود انسٹال نہیں ہو سکتی۔',
   'updateReadyNote':
@@ -371,6 +378,10 @@ const Map<String, String> _en = {
   'errUnhideFailed': 'Failed to restore the app',
   'noUpdateFound':
       'No new version found. This also shows when there is no internet or the update file cannot be reached.',
+  'upToDate': 'Your app is up to date.',
+  'noInternetForUpdate':
+      'No internet connection — turn on internet to check for updates.',
+  'updateFileNotFound': 'Update file not found — try again later.',
   'installManuallyNote':
       'To install, you must tap Install yourself — the app cannot install on its own.',
   'updateReadyNote':
