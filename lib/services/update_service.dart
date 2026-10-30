@@ -22,6 +22,7 @@
 /// that version's APK is already downloaded, the install prompt is shown
 /// directly instead of re-downloading. The manual check still shows its
 /// dialog regardless of dismissal, exactly as before.
+library;
 
 import 'dart:convert';
 import 'dart:io';

@@ -6,6 +6,7 @@
 /// (ca-app-pub-3940256099942544~3347511713).
 ///
 /// init() never throws and never blocks startup beyond 10 seconds.
+library;
 
 import 'dart:async';
 
