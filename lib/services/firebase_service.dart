@@ -1,7 +1,11 @@
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/foundation.dart';
 
-/// Bootstraps Firebase. Never throws — the app runs degraded if init fails.
+import '../firebase_options.dart';
+
+/// Bootstraps Firebase. Never throws — the app runs degraded if init fails
+/// or if firebase_options.dart still holds placeholders (Firebase console
+/// values not yet filled in).
 class FirebaseService {
   static bool _isReady = false;
   static String? _initError;
@@ -16,7 +20,16 @@ class FirebaseService {
   static Future<void> init() async {
     if (_isReady) return;
     try {
-      await Firebase.initializeApp();
+      if (!DefaultFirebaseOptions.isConfigured) {
+        _isReady = false;
+        _initError =
+            'Firebase config missing (fill lib/firebase_options.dart) — running degraded';
+        debugPrint('FirebaseService.init skipped: ${DefaultFirebaseOptions.isConfigured}');
+        return;
+      }
+      await Firebase.initializeApp(
+        options: DefaultFirebaseOptions.currentPlatform,
+      );
       _isReady = true;
       _initError = null;
     } catch (e) {

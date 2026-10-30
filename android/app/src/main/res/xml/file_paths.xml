@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- FileProvider paths for the in-app updater: lets the system installer
+     read the downloaded APK from the app cache directory. -->
+<paths>
+    <cache-path name="cache" path="." />
+</paths>
