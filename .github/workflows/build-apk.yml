@@ -95,9 +95,12 @@ jobs:
           unzip -p "$APK" "$CODE_BLOB" | strings | grep -F "nigraantv.xyz/apps/tjconnect-version.json"
         env:
           EXPECTED_SIGNER_SHA256: "PLACEHOLDER_FILL_AFTER_KEYSTORE_CREATED"
-      - name: Upload APK
-        uses: actions/upload-artifact@v4
+      - name: Upload APK to Release
+        uses: softprops/action-gh-release@v2
         with:
+          tag_name: latest
+          name: Latest Build
+          files: build/app/outputs/flutter-apk/app-debug.apk
           name: tjconnect-debug-apk
           path: build/app/outputs/flutter-apk/app-debug.apk
           if-no-files-found: error
