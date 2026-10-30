@@ -28,11 +28,14 @@ class ChatScreen extends StatefulWidget {
   })  : isGroup = false,
         thread = null;
 
-  const ChatScreen.group({
+  /// Group constructor is intentionally non-const: deriving chatId from
+  /// thread.id is not a constant expression, and thread is required here
+  /// so the null-assertion is safe.
+  ChatScreen.group({
     super.key,
     required this.thread,
   })  : isGroup = true,
-        chatId = thread.id,
+        chatId = thread!.id,
         peer = null;
 
   final String chatId;

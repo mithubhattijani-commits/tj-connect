@@ -261,7 +261,9 @@ class ChatService {
     try {
       final snap = await chatRef.get();
       final members =
-          (snap.data()?['members'] as List<dynamic>? ?? const [])
+          ((snap.data() as Map<String, dynamic>?)?['members']
+                      as List<dynamic>? ??
+                  const [])
               .map((e) => e.toString())
               .toList();
       if (members.isEmpty) return;

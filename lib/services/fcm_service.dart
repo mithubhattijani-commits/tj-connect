@@ -41,7 +41,7 @@ class FcmService {
           debugPrint('FcmService.onForegroundMessage failed: $e');
         }
       });
-      FirebaseMessaging.onTokenRefresh.listen(_registerToken);
+      FirebaseMessaging.instance.onTokenRefresh.listen(_registerToken);
       final token = await getToken();
       if (token != null) await _registerToken(token);
     } catch (e) {

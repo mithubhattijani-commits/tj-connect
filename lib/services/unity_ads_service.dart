@@ -186,18 +186,18 @@ class UnityAdsService {
 
   /// Called on home-tab switches (chats list / calls / settings).
   /// Shows a Unity interstitial only when the frequency cap allows it
-  /// AND [targetIsChatScreen] is false — the chat screen is a critical
-  /// flow and is never interrupted.
+  /// AND [targetIsCritical] is false — the chat screen is the critical
+  /// flow here and is never interrupted.
   ///
   /// The [onDone] callback always runs — immediately when no ad is
   /// shown, or after the ad is dismissed/failed. Navigation is never
   /// blocked on ad failure.
   static void maybeShowInterstitial({
-    required bool targetIsChatScreen,
+    required bool targetIsCritical,
     required void Function() onDone,
   }) {
     _tabSwitchesSinceAd++;
-    if (targetIsChatScreen || !_capAllows()) {
+    if (targetIsCritical || !_capAllows()) {
       onDone();
       return;
     }

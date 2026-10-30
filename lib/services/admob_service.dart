@@ -28,11 +28,10 @@ class AdMobService {
     if (_initialized || _initStarted) return;
     _initStarted = true;
     try {
+      // TimeoutException is caught below — ads just stay unavailable.
       await MobileAds.instance
           .initialize()
-          .timeout(const Duration(seconds: 10), onTimeout: () {
-        // Timeout is not fatal — ads just stay unavailable.
-      });
+          .timeout(const Duration(seconds: 10));
       _initialized = true;
     } catch (_) {
       // Silent: ads are optional, the app must work without them.

@@ -279,6 +279,7 @@ class CallService {
         for (final change in snap.docChanges) {
           if (change.type != DocumentChangeType.added) continue;
           final d = change.doc.data();
+          if (d == null) continue;
           if (d['candidate'] == null) continue;
           unawaited(_safeAddRemoteCandidate(
             RTCIceCandidate(
