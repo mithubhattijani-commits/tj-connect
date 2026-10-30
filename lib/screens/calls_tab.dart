@@ -50,7 +50,7 @@ class CallsTab extends StatelessWidget {
         }
         final calls = snap.data ?? [];
         if (calls.isEmpty) {
-          return const Center(child: Text(S.noCalls));
+          return Center(child: Text(S.noCalls));
         }
         return ListView.builder(
           itemCount: calls.length,

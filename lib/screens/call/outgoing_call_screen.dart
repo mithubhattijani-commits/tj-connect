@@ -3,6 +3,7 @@
 // Reacts to state: answered -> active screen, ended/declined -> pop back.
 import 'package:flutter/material.dart';
 
+import '../../l10n/strings.dart';
 import '../../services/call_service.dart';
 import 'active_call_screen.dart';
 import 'call_button.dart';
@@ -46,7 +47,7 @@ class _OutgoingCallScreenState extends State<OutgoingCallScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final name = CallService.peerName ?? 'نامعلوم';
+    final name = CallService.peerName ?? S.unknownUser;
     return Scaffold(
       backgroundColor: const Color(0xFF101418),
       body: SafeArea(
@@ -72,15 +73,15 @@ class _OutgoingCallScreenState extends State<OutgoingCallScreen> {
               textAlign: TextAlign.center,
             ),
             const SizedBox(height: 8),
-            const Text(
-              'کال ملائی جا رہی ہے…',
+            Text(
+              S.calling,
               style: TextStyle(color: Colors.white70, fontSize: 16),
             ),
             const Spacer(),
             Padding(
               padding: const EdgeInsets.only(bottom: 64),
               child: CallButton(
-                label: 'ختم کریں',
+                label: S.endCall,
                 icon: Icons.call_end,
                 color: Colors.red.shade600,
                 onPressed: _end,

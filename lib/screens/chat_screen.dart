@@ -89,9 +89,9 @@ class _ChatScreenState extends State<ChatScreen> {
 
   String _timeAgo(DateTime t) {
     final d = DateTime.now().difference(t);
-    if (d.inMinutes < 1) return 'ابھی';
-    if (d.inMinutes < 60) return '${d.inMinutes} منٹ پہلے';
-    if (d.inHours < 24) return '${d.inHours} گھنٹے پہلے';
+    if (d.inMinutes < 1) return S.timeJustNow();
+    if (d.inMinutes < 60) return S.minutesAgo(d.inMinutes);
+    if (d.inHours < 24) return S.hoursAgo(d.inHours);
     return DateFormat('d MMM, h:mm a').format(t);
   }
 
@@ -106,7 +106,7 @@ class _ChatScreenState extends State<ChatScreen> {
               .map((e) => e.key)
               .toList();
           if (typing.isEmpty) {
-            return Text('${_members.length} ممبرز',
+            return Text(S.membersCount(_members.length),
                 style: _subStyle());
           }
           return const TypingIndicator();
@@ -345,11 +345,11 @@ class _ChatScreenState extends State<ChatScreen> {
             const Spacer(),
             TextButton(
               onPressed: () => _stopRecording(send: false),
-              child: const Text(S.cancel),
+              child: Text(S.cancel),
             ),
             FilledButton(
               onPressed: () => _stopRecording(),
-              child: const Text(S.send),
+              child: Text(S.send),
             ),
           ],
         ),
@@ -468,7 +468,7 @@ class _ChatScreenState extends State<ChatScreen> {
               builder: (context, snap) {
                 if (snap.connectionState ==
                     ConnectionState.waiting) {
-                  return const Center(
+                  return Center(
                       child: CircularProgressIndicator());
                 }
                 final msgs = snap.data ?? [];
@@ -482,7 +482,7 @@ class _ChatScreenState extends State<ChatScreen> {
                     final items =
                         _buildItems(msgs, tSnap.data ?? {});
                     if (items.isEmpty) {
-                      return const Center(
+                      return Center(
                           child: Text(S.noMessages));
                     }
                     return ListView.builder(

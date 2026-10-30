@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:package_info_plus/package_info_plus.dart';
+import 'package:tj_connect/l10n/language_service.dart';
 import 'package:tj_connect/l10n/strings.dart';
 import 'package:tj_connect/models/app_user.dart';
 import 'package:tj_connect/screens/splash_screen.dart';
@@ -181,7 +182,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       Expanded(
                         child: TextField(
                           controller: _username,
-                          decoration: const InputDecoration(
+                          decoration: InputDecoration(
                             labelText: S.editUsername,
                           ),
                         ),
@@ -189,23 +190,56 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       const SizedBox(width: 8),
                       FilledButton(
                         onPressed: _saveUsername,
-                        child: const Text(S.save),
+                        child: Text(S.save),
                       ),
                     ],
                   ),
                 ),
               ]),
+              // ---- Language ----
+              _section(S.language, [
+                ValueListenableBuilder<String>(
+                  valueListenable: LanguageService.current,
+                  builder: (BuildContext context, String code, _) {
+                    return Column(
+                      children: [
+                        RadioListTile<String>(
+                          title: const Text('اردو'),
+                          value: LanguageService.urdu,
+                          groupValue: code,
+                          onChanged: (String? v) {
+                            if (v != null) {
+                              LanguageService.setLanguage(v);
+                            }
+                          },
+                        ),
+                        RadioListTile<String>(
+                          title: const Text('English'),
+                          value: LanguageService.english,
+                          groupValue: code,
+                          onChanged: (String? v) {
+                            if (v != null) {
+                              LanguageService.setLanguage(v);
+                            }
+                          },
+                        ),
+                      ],
+                    );
+                  },
+                ),
+              ]),
               // ---- App Hide ----
               _section(S.appHide, [
-                const Padding(
-                  padding: EdgeInsets.fromLTRB(16, 12, 16, 4),
+                Padding(
+                  padding:
+                      const EdgeInsets.fromLTRB(16, 12, 16, 4),
                   child: Text(S.appHideDesc),
                 ),
                 if (_hidden)
-                  const ListTile(
-                    leading: Icon(Icons.visibility_off,
+                  ListTile(
+                    leading: const Icon(Icons.visibility_off,
                         color: Colors.orange),
-                    title: Text('ایپ اس وقت چھپی ہوئی ہے'),
+                    title: Text(S.appCurrentlyHidden),
                   ),
                 if (!_hideHasPassword)
                   Padding(
@@ -217,7 +251,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                           child: TextField(
                             controller: _hidePass,
                             obscureText: true,
-                            decoration: const InputDecoration(
+                            decoration: InputDecoration(
                               labelText: S.newPassword,
                             ),
                           ),
@@ -225,7 +259,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         const SizedBox(width: 8),
                         FilledButton(
                           onPressed: _hide,
-                          child: const Text(S.hideNow),
+                          child: Text(S.hideNow),
                         ),
                       ],
                     ),
@@ -246,7 +280,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                                   controller: _hidePass,
                                   obscureText: true,
                                   decoration:
-                                      const InputDecoration(
+                                      InputDecoration(
                                     labelText: S.enterPassword,
                                   ),
                                 ),
@@ -254,7 +288,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                               const SizedBox(width: 8),
                               FilledButton(
                                 onPressed: _hide,
-                                child: const Text(S.hideNow),
+                                child: Text(S.hideNow),
                               ),
                             ],
                           ),
@@ -266,7 +300,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                                 controller: _unhidePass,
                                 obscureText: true,
                                 decoration:
-                                    const InputDecoration(
+                                    InputDecoration(
                                   labelText: S.enterPassword,
                                 ),
                               ),
@@ -274,7 +308,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                             const SizedBox(width: 8),
                             OutlinedButton(
                               onPressed: _unhide,
-                              child: const Text(S.unhide),
+                              child: Text(S.unhide),
                             ),
                           ],
                         ),
@@ -304,19 +338,19 @@ class _SettingsScreenState extends State<SettingsScreen> {
               _section(S.about, [
                 ListTile(
                   leading: const Icon(Icons.system_update),
-                  title: const Text(S.checkUpdate),
+                  title: Text(S.checkUpdate),
                   onTap: () =>
                       UpdateService.checkManually(context),
                 ),
                 ListTile(
                   leading: const Icon(Icons.info_outline),
-                  title: const Text(S.appName),
+                  title: Text(S.appName),
                   subtitle: Text('${S.version} $_version'),
                 ),
                 ListTile(
                   leading: const Icon(Icons.logout,
                       color: Colors.red),
-                  title: const Text(S.signOut,
+                  title: Text(S.signOut,
                       style: TextStyle(color: Colors.red)),
                   onTap: _signOut,
                 ),

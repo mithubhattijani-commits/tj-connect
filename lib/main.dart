@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/material.dart';
+import 'package:tj_connect/l10n/language_service.dart';
 import 'package:tj_connect/l10n/strings.dart';
 import 'package:tj_connect/models/app_user.dart';
 import 'package:tj_connect/screens/call/incoming_call_screen.dart';
@@ -30,6 +31,9 @@ Future<void> main() async {
   unawaited(UnityAdsService.init());
   unawaited(AdMobService.init());
   unawaited(FcmService.init());
+
+  // Load the saved language (Urdu default) before the UI starts.
+  await LanguageService.load();
 
   runApp(const TjConnectApp());
 }
@@ -120,16 +124,23 @@ class _TjConnectAppState extends State<TjConnectApp>
 
   @override
   Widget build(BuildContext context) {
-    return MaterialApp(
-      navigatorKey: navigatorKey,
-      title: S.appName,
-      debugShowCheckedModeBanner: false,
-      theme: AppTheme.light(),
-      darkTheme: AppTheme.dark(),
-      themeMode: ThemeMode.system,
-      home: const SplashScreen(),
-      routes: {
-        '/home': (_) => const HomeScreen(),
+    // Rebuilds the whole app when the language changes, so every
+    // S.* string resolves in the newly selected language.
+    return ValueListenableBuilder<String>(
+      valueListenable: LanguageService.current,
+      builder: (BuildContext context, String lang, _) {
+        return MaterialApp(
+          navigatorKey: navigatorKey,
+          title: S.appName,
+          debugShowCheckedModeBanner: false,
+          theme: AppTheme.light(),
+          darkTheme: AppTheme.dark(),
+          themeMode: ThemeMode.system,
+          home: const SplashScreen(),
+          routes: {
+            '/home': (_) => const HomeScreen(),
+          },
+        );
       },
     );
   }

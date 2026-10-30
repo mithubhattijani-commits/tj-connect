@@ -95,7 +95,7 @@ class _HomeScreenState extends State<HomeScreen> {
         title: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Text(S.appName),
+            Text(S.appName),
             StreamBuilder(
               stream: AuthService.userStream,
               builder: (context, snap) {
@@ -136,7 +136,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 TextButton(
                   onPressed: () =>
                       setState(() => _bannerDismissed = true),
-                  child: const Text(S.dismiss),
+                  child: Text(S.dismiss),
                 ),
               ],
             ),

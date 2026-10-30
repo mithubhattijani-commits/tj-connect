@@ -4,9 +4,9 @@ import 'package:tj_connect/theme.dart';
 
 /// WhatsApp-style three-dot typing indicator.
 class TypingIndicator extends StatefulWidget {
-  const TypingIndicator({super.key, this.label = S.typing});
+  const TypingIndicator({super.key, this.label});
 
-  final String label;
+  final String? label;
 
   @override
   State<TypingIndicator> createState() => _TypingIndicatorState();
@@ -37,7 +37,7 @@ class _TypingIndicatorState extends State<TypingIndicator>
       mainAxisSize: MainAxisSize.min,
       children: [
         Text(
-          widget.label,
+          widget.label ?? S.typing,
           style: TextStyle(
             fontSize: 12,
             color: Theme.of(context).colorScheme.onSurfaceVariant,

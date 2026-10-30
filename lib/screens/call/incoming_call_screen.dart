@@ -5,6 +5,7 @@
 // active-call screen; declining or a remote hang-up pops back.
 import 'package:flutter/material.dart';
 
+import '../../l10n/strings.dart';
 import '../../services/call_service.dart';
 import 'active_call_screen.dart';
 import 'call_button.dart';
@@ -63,7 +64,7 @@ class _IncomingCallScreenState extends State<IncomingCallScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final name = CallService.peerName ?? 'نامعلوم';
+    final name = CallService.peerName ?? S.unknownUser;
     return Scaffold(
       backgroundColor: const Color(0xFF101418),
       body: SafeArea(
@@ -89,8 +90,8 @@ class _IncomingCallScreenState extends State<IncomingCallScreen> {
               textAlign: TextAlign.center,
             ),
             const SizedBox(height: 8),
-            const Text(
-              'آنے والی کال',
+            Text(
+              S.incomingCallLabel,
               style: TextStyle(color: Colors.white70, fontSize: 16),
             ),
             const Spacer(),
@@ -100,13 +101,13 @@ class _IncomingCallScreenState extends State<IncomingCallScreen> {
                 mainAxisAlignment: MainAxisAlignment.spaceEvenly,
                 children: [
                   CallButton(
-                    label: 'مسترد کریں',
+                    label: S.decline,
                     icon: Icons.call_end,
                     color: Colors.red.shade600,
                     onPressed: _decline,
                   ),
                   CallButton(
-                    label: 'قبول کریں',
+                    label: S.accept,
                     icon: Icons.call,
                     color: Colors.green.shade600,
                     onPressed: _accept,

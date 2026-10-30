@@ -149,7 +149,7 @@ class _AuthScreenState extends State<AuthScreen>
                       width: 20,
                       child: CircularProgressIndicator(strokeWidth: 2),
                     )
-                  : const Text(S.login),
+                  : Text(S.login),
             ),
           ),
         ],
@@ -170,19 +170,19 @@ class _AuthScreenState extends State<AuthScreen>
                   const Icon(Icons.mark_email_read,
                       color: AppTheme.waDarkGreen, size: 40),
                   const SizedBox(height: 8),
-                  const Text(S.verifyNotice, textAlign: TextAlign.center),
+                  Text(S.verifyNotice, textAlign: TextAlign.center),
                   const SizedBox(height: 12),
                   Row(
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
                       TextButton(
                         onPressed: _resend,
-                        child: const Text(S.resendEmail),
+                        child: Text(S.resendEmail),
                       ),
                       const SizedBox(width: 8),
                       FilledButton(
                         onPressed: _goHome,
-                        child: const Text(S.continue_),
+                        child: Text(S.continue_),
                       ),
                     ],
                   ),
@@ -212,7 +212,7 @@ class _AuthScreenState extends State<AuthScreen>
                       width: 20,
                       child: CircularProgressIndicator(strokeWidth: 2),
                     )
-                  : const Text(S.signup),
+                  : Text(S.signup),
             ),
           ),
         ],
@@ -224,7 +224,7 @@ class _AuthScreenState extends State<AuthScreen>
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: const Text(S.appName),
+        title: Text(S.appName),
         bottom: TabBar(
           controller: _tabs,
           labelColor: Colors.white,
@@ -243,7 +243,7 @@ class _AuthScreenState extends State<AuthScreen>
             const Icon(Icons.chat_bubble,
                 size: 64, color: AppTheme.waGreen),
             const SizedBox(height: 8),
-            const Text(S.tagline, style: TextStyle(fontSize: 15)),
+            Text(S.tagline, style: TextStyle(fontSize: 15)),
             const SizedBox(height: 24),
             SizedBox(
               height: 460,

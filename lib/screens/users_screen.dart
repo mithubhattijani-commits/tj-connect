@@ -88,7 +88,7 @@ class _UsersScreenState extends State<UsersScreen> {
   Widget build(BuildContext context) {
     final selfUid = AuthService.currentUid;
     return Scaffold(
-      appBar: AppBar(title: const Text(S.newChat)),
+      appBar: AppBar(title: Text(S.newChat)),
       body: Column(
         children: [
           Padding(
@@ -96,7 +96,7 @@ class _UsersScreenState extends State<UsersScreen> {
             child: TextField(
               controller: _search,
               onChanged: _onSearch,
-              decoration: const InputDecoration(
+              decoration: InputDecoration(
                 hintText: S.searchUsersHint,
                 prefixIcon: Icon(Icons.search),
               ),
@@ -115,7 +115,7 @@ class _UsersScreenState extends State<UsersScreen> {
                     .where((u) => u.uid != selfUid)
                     .toList();
                 if (users.isEmpty) {
-                  return const Center(child: Text(S.noUsers));
+                  return Center(child: Text(S.noUsers));
                 }
                 return ListView.builder(
                   itemCount: users.length,
@@ -128,7 +128,7 @@ class _UsersScreenState extends State<UsersScreen> {
                       ),
                       title: Text(u.username),
                       subtitle: u.online
-                          ? const Text(S.online)
+                          ? Text(S.online)
                           : null,
                       trailing: IconButton(
                         icon: const Icon(Icons.call,

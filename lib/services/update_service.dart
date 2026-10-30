@@ -28,6 +28,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import '../l10n/strings.dart';
 import 'package:open_filex/open_filex.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:path_provider/path_provider.dart';
@@ -191,11 +192,8 @@ class UpdateService {
     if (!context.mounted) return;
     if (update == null) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text(
-            'کوئی نیا ورژن نہیں ملا۔ انٹرنیٹ یا اپ ڈیٹ فائل '
-            'نہ ملنے پر بھی یہی دکھتا ہے۔',
-          ),
+        SnackBar(
+          content: Text(S.noUpdateFound),
         ),
       );
       return;
@@ -207,12 +205,11 @@ class UpdateService {
     showDialog<void>(
       context: context,
       builder: (dialogContext) => AlertDialog(
-        title: Text('نیا ورژن: ${update.versionName}'),
+        title: Text(S.newVersionTitle(update.versionName)),
         content: Text(
           [
             if (update.notes.isNotEmpty) update.notes,
-            'انسٹال کرنے کے لیے آپ کو خود Install دبانا ہوگا — '
-                'ایپ خود بخود انسٹال نہیں ہو سکتی۔',
+            S.installManuallyNote,
           ].join('\n\n'),
         ),
         actions: [
@@ -221,14 +218,14 @@ class UpdateService {
               Navigator.pop(dialogContext);
               _recordDismissed(update.versionCode);
             },
-            child: const Text('بعد میں'),
+            child: Text(S.later),
           ),
           FilledButton(
             onPressed: () {
               Navigator.pop(dialogContext);
               downloadAndInstall(context, update);
             },
-            child: const Text('اپ ڈیٹ'),
+            child: Text(S.updateWord),
           ),
         ],
       ),
@@ -246,12 +243,11 @@ class UpdateService {
     showDialog<void>(
       context: context,
       builder: (dialogContext) => AlertDialog(
-        title: Text('نیا ورژن تیار ہے: ${update.versionName}'),
+        title: Text(S.updateReadyTitle(update.versionName)),
         content: Text(
           [
             if (update.notes.isNotEmpty) update.notes,
-            'اپ ڈیٹ ڈاؤن لوڈ ہو چکا ہے۔ انسٹال کرنے کے لیے آپ کو خود '
-                'Install دبانا ہوگا — ایپ خود بخود انسٹال نہیں ہو سکتی۔',
+            S.updateReadyNote,
           ].join('\n\n'),
         ),
         actions: [
@@ -260,14 +256,14 @@ class UpdateService {
               Navigator.pop(dialogContext);
               _recordDismissed(update.versionCode);
             },
-            child: const Text('بعد میں'),
+            child: Text(S.later),
           ),
           FilledButton(
             onPressed: () {
               Navigator.pop(dialogContext);
               _openInstaller(context, apkFile);
             },
-            child: const Text('انسٹال کریں'),
+            child: Text(S.installNow),
           ),
         ],
       ),
@@ -278,12 +274,8 @@ class UpdateService {
     final result = await OpenFilex.open(apkFile.path);
     if (result.type != ResultType.done && context.mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text(
-            'انسٹال پرومپٹ نہیں کھلا۔ Settings میں TJ Connect '
-            'کے لیے "Install unknown apps" allow کریں، پھر دوبارہ '
-            'اپ ڈیٹ دبائیں۔',
-          ),
+        SnackBar(
+          content: Text(S.installPromptHelp),
         ),
       );
     }
@@ -341,7 +333,7 @@ class UpdateService {
         builder: (_, value, _) {
           final known = value != null && value.known;
           return AlertDialog(
-            title: const Text('اپ ڈیٹ ڈاؤن لوڈ ہو رہا ہے'),
+            title: Text(S.downloadingUpdate),
             content: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
@@ -350,9 +342,9 @@ class UpdateService {
                 const SizedBox(height: 12),
                 Text(
                   known
-                      ? '${value.percentDone}٪ مکمل — '
-                          '${value.percentLeft}٪ باقی\n${value.mbLine}'
-                      : 'ڈاؤن لوڈ ہو رہا ہے…',
+                      ? '${S.percentDone(value.percentDone)}'
+                          '${S.percentLeft(value.percentLeft)}\n${value.mbLine}'
+                      : S.downloading,
                 ),
               ],
             ),
@@ -372,11 +364,8 @@ class UpdateService {
       dialogOpen = false;
       if (downloaded == null) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text(
-              'اپ ڈیٹ ڈاؤن لوڈ نہیں ہو سکا۔ انٹرنیٹ چیک کر کے '
-              'دوبارہ کوشش کریں۔',
-            ),
+          SnackBar(
+            content: Text(S.downloadFailed),
           ),
         );
         return;
@@ -386,11 +375,8 @@ class UpdateService {
       if (context.mounted) {
         if (dialogOpen) Navigator.pop(context);
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text(
-              'اپ ڈیٹ ڈاؤن لوڈ نہیں ہو سکا۔ انٹرنیٹ چیک کر کے '
-              'دوبارہ کوشش کریں۔',
-            ),
+          SnackBar(
+            content: Text(S.downloadFailed),
           ),
         );
       }

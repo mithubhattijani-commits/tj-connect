@@ -1,4 +1,5 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
+import '../l10n/strings.dart';
 
 /// A single message backed by `chats/{chatId}/messages/{msgId}`.
 class ChatMessage {
@@ -51,9 +52,9 @@ class ChatMessage {
   String get previewText {
     switch (type) {
       case 'photo':
-        return '📷 تصویر / Photo';
+        return '📷 ${S.photoLabel}';
       case 'voice':
-        return '🎤 صوتی پیغام / Voice';
+        return '🎤 ${S.voiceLabel}';
       default:
         return text;
     }

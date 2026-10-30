@@ -7,6 +7,7 @@ import 'package:flutter/foundation.dart';
 import '../models/app_user.dart';
 import '../models/chat_message.dart';
 import '../models/chat_thread.dart';
+import '../l10n/strings.dart';
 import 'firebase_service.dart';
 import 'storage_service.dart';
 
@@ -202,7 +203,7 @@ class ChatService {
       });
       batch.update(chatRef, {
         'lastMessageAt': FieldValue.serverTimestamp(),
-        'lastText': '📷 تصویر',
+        'lastText': '📷 ${S.photoLabel}',
         'lastSenderId': uid,
         'lastType': 'photo',
       });
@@ -241,7 +242,7 @@ class ChatService {
       });
       batch.update(chatRef, {
         'lastMessageAt': FieldValue.serverTimestamp(),
-        'lastText': '🎤 صوتی پیغام',
+        'lastText': '🎤 ${S.voiceLabel}',
         'lastSenderId': uid,
         'lastType': 'voice',
       });

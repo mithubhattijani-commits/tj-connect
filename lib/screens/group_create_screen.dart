@@ -95,21 +95,21 @@ class _GroupCreateScreenState extends State<GroupCreateScreen> {
   Widget build(BuildContext context) {
     final selfUid = AuthService.currentUid;
     return Scaffold(
-      appBar: AppBar(title: const Text(S.newGroup)),
+      appBar: AppBar(title: Text(S.newGroup)),
       body: Column(
         children: [
           Padding(
             padding: const EdgeInsets.all(12),
             child: TextField(
               controller: _name,
-              decoration: const InputDecoration(
+              decoration: InputDecoration(
                 labelText: S.groupName,
                 hintText: S.groupNameHint,
               ),
             ),
           ),
-          const Padding(
-            padding: EdgeInsets.symmetric(horizontal: 12),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12),
             child: Align(
               alignment: Alignment.centerRight,
               child: Text(S.selectMembers,
@@ -121,7 +121,7 @@ class _GroupCreateScreenState extends State<GroupCreateScreen> {
             child: TextField(
               controller: _search,
               onChanged: _onSearch,
-              decoration: const InputDecoration(
+              decoration: InputDecoration(
                 hintText: S.searchUsersHint,
                 prefixIcon: Icon(Icons.search),
               ),
@@ -178,7 +178,7 @@ class _GroupCreateScreenState extends State<GroupCreateScreen> {
                   _byUid[u.uid] = u;
                 }
                 if (users.isEmpty) {
-                  return const Center(child: Text(S.noUsers));
+                  return Center(child: Text(S.noUsers));
                 }
                 return ListView.builder(
                   itemCount: users.length,
@@ -219,7 +219,7 @@ class _GroupCreateScreenState extends State<GroupCreateScreen> {
                           child: CircularProgressIndicator(
                               strokeWidth: 2),
                         )
-                      : const Text(S.createGroup),
+                      : Text(S.createGroup),
                 ),
               ),
             ),

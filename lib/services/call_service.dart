@@ -13,6 +13,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart';
 
+import '../l10n/strings.dart';
 import 'auth_service.dart';
 
 enum CallState { idle, outgoingRinging, incomingRinging, active, ended }
@@ -78,7 +79,7 @@ class CallService {
   }) async {
     try {
       final myUid = AuthService.currentUid;
-      if (myUid == null) return 'آپ لاگ اِن نہیں ہیں';
+      if (myUid == null) return S.notSignedIn;
       await _reset(hard: true);
       peerName = calleeName;
 
@@ -110,7 +111,7 @@ class CallService {
     } catch (e) {
       debugPrint('CallService.startCall failed: $e');
       await _finish();
-      return 'کال شروع نہیں ہو سکی';
+      return S.callFailed;
     }
   }
 

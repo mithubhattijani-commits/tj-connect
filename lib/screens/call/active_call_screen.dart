@@ -2,6 +2,7 @@
 // buttons. Driven by CallService's ValueNotifiers; pops when the call ends.
 import 'package:flutter/material.dart';
 
+import '../../l10n/strings.dart';
 import '../../services/call_service.dart';
 import 'call_button.dart';
 
@@ -46,7 +47,7 @@ class _ActiveCallScreenState extends State<ActiveCallScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final name = CallService.peerName ?? 'نامعلوم';
+    final name = CallService.peerName ?? S.unknownUser;
     return Scaffold(
       backgroundColor: const Color(0xFF101418),
       body: SafeArea(
@@ -88,7 +89,7 @@ class _ActiveCallScreenState extends State<ActiveCallScreen> {
                   ValueListenableBuilder<bool>(
                     valueListenable: CallService.muted,
                     builder: (context, isMuted, _) => CallButton(
-                      label: isMuted ? 'آواز آن کریں' : 'میوٹ',
+                      label: isMuted ? S.unmute : S.mute,
                       icon: isMuted ? Icons.mic_off : Icons.mic,
                       color: Colors.grey.shade700,
                       active: isMuted,
@@ -96,7 +97,7 @@ class _ActiveCallScreenState extends State<ActiveCallScreen> {
                     ),
                   ),
                   CallButton(
-                    label: 'ختم کریں',
+                    label: S.endCall,
                     icon: Icons.call_end,
                     color: Colors.red.shade600,
                     onPressed: _end,
@@ -104,7 +105,7 @@ class _ActiveCallScreenState extends State<ActiveCallScreen> {
                   ValueListenableBuilder<bool>(
                     valueListenable: CallService.speakerOn,
                     builder: (context, on, _) => CallButton(
-                      label: 'اسپیکر',
+                      label: S.speaker,
                       icon: Icons.volume_up,
                       color: Colors.grey.shade700,
                       active: on,

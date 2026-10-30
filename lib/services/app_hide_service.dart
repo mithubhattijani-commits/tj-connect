@@ -6,6 +6,7 @@ import 'dart:convert';
 
 import 'package:crypto/crypto.dart';
 import 'package:flutter/services.dart';
+import '../l10n/strings.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 class AppHideService {
@@ -30,16 +31,16 @@ class AppHideService {
   /// Returns null on success, an error string otherwise.
   static Future<String?> hide(String password) async {
     try {
-      if (password.length < 4) return 'کم از کم 4 حرف کا پاسورڈ رکھیں';
+      if (password.length < 4) return S.errHidePasswordShort;
       final hash = sha256.convert(utf8.encode(password)).toString();
       final prefs = await SharedPreferences.getInstance();
       await prefs.setString(_hashKey, hash);
       await _channel.invokeMethod<void>('hide');
       return null;
     } on PlatformException catch (e) {
-      return e.message ?? 'چھپانے میں خرابی';
+      return e.message ?? S.errHideFailed;
     } catch (e) {
-      return 'چھپانے میں خرابی';
+      return S.errHideFailed;
     }
   }
 
@@ -49,15 +50,15 @@ class AppHideService {
     try {
       final prefs = await SharedPreferences.getInstance();
       final stored = prefs.getString(_hashKey);
-      if (stored == null || stored.isEmpty) return 'پاسورڈ سیٹ نہیں ہے';
+      if (stored == null || stored.isEmpty) return S.errNoHidePassword;
       final hash = sha256.convert(utf8.encode(password)).toString();
-      if (hash != stored) return 'غلط پاسورڈ';
+      if (hash != stored) return S.errWrongPassword;
       await _channel.invokeMethod<void>('unhide');
       return null;
     } on PlatformException catch (e) {
-      return e.message ?? 'بحال کرنے میں خرابی';
+      return e.message ?? S.errUnhideFailed;
     } catch (_) {
-      return 'بحال کرنے میں خرابی';
+      return S.errUnhideFailed;
     }
   }
 
