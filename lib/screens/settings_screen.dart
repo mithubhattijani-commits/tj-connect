@@ -13,6 +13,7 @@ import 'package:tj_connect/services/update_service.dart';
 import 'package:tj_connect/services/unity_ads_service.dart';
 import 'package:unity_ads_plugin/unity_ads_plugin.dart';
 import 'package:tj_connect/theme.dart';
+import 'package:url_launcher/url_launcher.dart';
 import 'package:tj_connect/widgets/user_avatar.dart';
 
 /// Profile, App Hide, update check, sign out, about.
@@ -400,6 +401,22 @@ Widget _section(String title, List<Widget> children) {
               // ---- Support (voluntary rewarded ad) ----
               _section(S.supportUs, [
                 const _SupportCard(),
+              ]),
+              // ---- Help & Support (WhatsApp) ----
+              _section(S.helpSupport, [
+                ListTile(
+                  leading: const Icon(Icons.support_agent),
+                  title: Text(S.helpSupportName),
+                  subtitle: const Text('WhatsApp'),
+                  trailing: const Icon(Icons.chat),
+                  onTap: () async {
+                    final uri = Uri.parse('https://wa.me/923090808180');
+                    if (await canLaunchUrl(uri)) {
+                      await launchUrl(uri,
+                          mode: LaunchMode.externalApplication);
+                    }
+                  },
+                ),
               ]),
               // ---- Update / about / sign out ----
               _section(S.about, [
