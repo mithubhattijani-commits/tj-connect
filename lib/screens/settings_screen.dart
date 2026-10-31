@@ -121,75 +121,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
       (_) => false,
     );
   }
-}
 
 
-  /// Voluntary rewarded-video support card (Unity Ads).
-///
-/// Never gates any feature, never blocks a flow. A failed load/show is a
-/// silent no-op with a snackbar — never an error dialog.
-class _SupportCard extends StatefulWidget {
-  const _SupportCard();
-
-  @override
-  State<_SupportCard> createState() => _SupportCardState();
-}
-
-class _SupportCardState extends State<_SupportCard> {
-  bool _busy = false;
-
-  Future<void> _watchAd() async {
-    if (_busy) return;
-    if (!UnityAdsService.isInitialized) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(S.adNotReady)));
-      return;
-    }
-    setState(() => _busy = true);
-    final result = await UnityAdsService.showRewardedAd();
-    if (!mounted) return;
-    setState(() => _busy = false);
-    final msg = switch (result) {
-      UnityAdResult.completed => S.thanksSupport,
-      UnityAdResult.skipped => S.adSkipped,
-      UnityAdResult.failed => S.adFailed,
-    };
-    ScaffoldMessenger.of(context)
-        .showSnackBar(SnackBar(content: Text(msg)));
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(S.supportDesc),
-          const SizedBox(height: 12),
-          SizedBox(
-            width: double.infinity,
-            child: FilledButton.icon(
-              onPressed: _busy ? null : _watchAd,
-              icon: _busy
-                  ? const SizedBox(
-                      width: 18,
-                      height: 18,
-                      child:
-                          CircularProgressIndicator(strokeWidth: 2),
-                    )
-                  : const Icon(Icons.play_circle_outline),
-              label: Text(_busy ? S.adRunning : S.watchAd),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-Widget _section(String title, List<Widget> children) {
+  Widget _section(String title, List<Widget> children) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -448,3 +382,70 @@ Widget _section(String title, List<Widget> children) {
       ),
     );
   }
+}
+
+  /// Voluntary rewarded-video support card (Unity Ads).
+///
+/// Never gates any feature, never blocks a flow. A failed load/show is a
+/// silent no-op with a snackbar — never an error dialog.
+class _SupportCard extends StatefulWidget {
+  const _SupportCard();
+
+  @override
+  State<_SupportCard> createState() => _SupportCardState();
+}
+
+class _SupportCardState extends State<_SupportCard> {
+  bool _busy = false;
+
+  Future<void> _watchAd() async {
+    if (_busy) return;
+    if (!UnityAdsService.isInitialized) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(S.adNotReady)));
+      return;
+    }
+    setState(() => _busy = true);
+    final result = await UnityAdsService.showRewardedAd();
+    if (!mounted) return;
+    setState(() => _busy = false);
+    final msg = switch (result) {
+      UnityAdResult.completed => S.thanksSupport,
+      UnityAdResult.skipped => S.adSkipped,
+      UnityAdResult.failed => S.adFailed,
+    };
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text(msg)));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(S.supportDesc),
+          const SizedBox(height: 12),
+          SizedBox(
+            width: double.infinity,
+            child: FilledButton.icon(
+              onPressed: _busy ? null : _watchAd,
+              icon: _busy
+                  ? const SizedBox(
+                      width: 18,
+                      height: 18,
+                      child:
+                          CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Icon(Icons.play_circle_outline),
+              label: Text(_busy ? S.adRunning : S.watchAd),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
