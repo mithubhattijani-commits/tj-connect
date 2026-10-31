@@ -1,3 +1,4 @@
+# retrigger 31 Oct 15:03 PKT: retry past transient Maven Central 429
 # CircleCI — free APK builds for tj-connect (GitHub Actions minutes exhausted).
 # Mirrors .github/workflows/build-apk.yml. DEBUG, uncompressed, universal APK.
 # Keystore is optional: falls back to debug key until KEYSTORE_BASE64 exists.
