@@ -144,6 +144,8 @@ class S {
   static String get somethingWrong => _t('somethingWrong');
   static String get callFailed => _t('callFailed');
   static String get supportUs => _t('supportUs');
+  static String get helpSupport => _t('helpSupport');
+  static String get helpSupportName => _t('helpSupportName');
   static String get supportDesc => _t('supportDesc');
   static String get watchAd => _t('watchAd');
   static String get adRunning => _t('adRunning');
@@ -288,6 +290,8 @@ const Map<String, String> _ur = {
   'somethingWrong': 'کچھ غلط ہوا — دوبارہ کوشش کریں',
   'callFailed': 'کال شروع نہیں ہو سکی',
   'supportUs': 'ہمیں سپورٹ کریں',
+  'helpSupport': 'مدد اور سپورٹ',
+  'helpSupportName': 'Jaani Bhatti — 03090808180',
   'supportDesc':
       'ایک مختصر اشتہار دیکھیں — اس سے حاصل ہونے والی آمدنی TJ Connect کو مفت رکھنے اور بہتر بنانے میں استعمال ہوگی۔ یہ مکمل طور پر اختیاری ہے۔',
   'watchAd': 'اشتہار دیکھیں',
@@ -426,6 +430,8 @@ const Map<String, String> _en = {
   'somethingWrong': 'Something went wrong — try again',
   'callFailed': 'Could not start the call',
   'supportUs': 'Support us',
+  'helpSupport': 'Help & Support',
+  'helpSupportName': 'Jaani Bhatti — 03090808180',
   'supportDesc':
       'Watch a short ad — the revenue helps keep TJ Connect free and improve it. Fully optional.',
   'watchAd': 'Watch ad',
