@@ -143,6 +143,14 @@ class S {
   static String get dismiss => _t('dismiss');
   static String get somethingWrong => _t('somethingWrong');
   static String get callFailed => _t('callFailed');
+  static String get supportUs => _t('supportUs');
+  static String get supportDesc => _t('supportDesc');
+  static String get watchAd => _t('watchAd');
+  static String get adRunning => _t('adRunning');
+  static String get adNotReady => _t('adNotReady');
+  static String get thanksSupport => _t('thanksSupport');
+  static String get adSkipped => _t('adSkipped');
+  static String get adFailed => _t('adFailed');
 
   // ---- Parametrized ----
   static String newVersionTitle(String v) =>
@@ -279,6 +287,15 @@ const Map<String, String> _ur = {
   'dismiss': 'بند کریں',
   'somethingWrong': 'کچھ غلط ہوا — دوبارہ کوشش کریں',
   'callFailed': 'کال شروع نہیں ہو سکی',
+  'supportUs': 'ہمیں سپورٹ کریں',
+  'supportDesc':
+      'ایک مختصر اشتہار دیکھیں — اس سے حاصل ہونے والی آمدنی TJ Connect کو مفت رکھنے اور بہتر بنانے میں استعمال ہوگی۔ یہ مکمل طور پر اختیاری ہے۔',
+  'watchAd': 'اشتہار دیکھیں',
+  'adRunning': 'اشتہار چل رہا ہے…',
+  'adNotReady': 'اشتہار ابھی تیار نہیں — تھوڑی دیر بعد کوشش کریں',
+  'thanksSupport': 'شکریہ! آپ کے تعاون کا شکریہ ❤️',
+  'adSkipped': 'اشتہار ادھورا رہ گیا',
+  'adFailed': 'اشتہار نہیں چل سکا — دوبارہ کوشش کریں',
   'newVersionTitle': 'نیا ورژن: {v}',
   'updateReadyTitle': 'نیا ورژن تیار ہے: {v}',
   'timeJustNow': 'ابھی',
@@ -408,6 +425,15 @@ const Map<String, String> _en = {
   'dismiss': 'Dismiss',
   'somethingWrong': 'Something went wrong — try again',
   'callFailed': 'Could not start the call',
+  'supportUs': 'Support us',
+  'supportDesc':
+      'Watch a short ad — the revenue helps keep TJ Connect free and improve it. Fully optional.',
+  'watchAd': 'Watch ad',
+  'adRunning': 'Ad playing…',
+  'adNotReady': 'Ad not ready yet — try again in a moment',
+  'thanksSupport': 'Thank you for your support! ❤️',
+  'adSkipped': 'Ad was skipped',
+  'adFailed': "Couldn't play the ad — try again",
   'newVersionTitle': 'New version: {v}',
   'updateReadyTitle': 'New version ready: {v}',
   'timeJustNow': 'Just now',
