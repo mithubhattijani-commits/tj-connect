@@ -11,7 +11,6 @@ import 'package:tj_connect/services/app_hide_service.dart';
 import 'package:tj_connect/services/auth_service.dart';
 import 'package:tj_connect/services/update_service.dart';
 import 'package:tj_connect/services/unity_ads_service.dart';
-import 'package:unity_ads_plugin/unity_ads_plugin.dart';
 import 'package:tj_connect/theme.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:tj_connect/widgets/user_avatar.dart';
