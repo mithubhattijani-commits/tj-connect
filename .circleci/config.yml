@@ -70,7 +70,7 @@ jobs:
             "$AAPT2" dump badging "$APK" > badging.txt
             cat badging.txt
             grep -F "package: name='com.tjconnect.app' versionCode='1' versionName='1.0.0'" badging.txt
-            grep -F "sdkVersion:'24'" badging.txt
+            grep -E "(minSdkVersion|sdkVersion):'24'" badging.txt
             grep -F "targetSdkVersion:'36'" badging.txt
             grep -F "application-label:'TJ Connect'" badging.txt
             "$APKSIGNER" verify --print-certs "$APK" | tee certs.txt
