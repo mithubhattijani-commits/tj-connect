@@ -49,6 +49,7 @@ class ChatScreen extends StatefulWidget {
 
 class _ChatScreenState extends State<ChatScreen> {
   final _text = TextEditingController();
+  final _searchText = TextEditingController();
   final _scroll = ScrollController();
   final _picker = ImagePicker();
   final _recorder = AudioRecorder();
@@ -57,6 +58,8 @@ class _ChatScreenState extends State<ChatScreen> {
   Timer? _recTimer;
   bool _sendingPhoto = false;
   bool _recording = false;
+  bool _searching = false;
+  String _query = '';
   DateTime? _recStart;
   final Map<String, Future<AppUser?>> _userCache = {};
 
@@ -72,6 +75,7 @@ class _ChatScreenState extends State<ChatScreen> {
     _typingTimer?.cancel();
     _recTimer?.cancel();
     _text.dispose();
+    _searchText.dispose();
     _scroll.dispose();
     _recorder.dispose();
     if (_uid.isNotEmpty) {
@@ -306,16 +310,20 @@ class _ChatScreenState extends State<ChatScreen> {
           future: _cachedUser(m.senderId),
           builder: (context, snap) => MessageBubble(
             message: m,
+            chatId: widget.chatId,
             isMine: false,
             isRead: isRead,
             senderName: snap.data?.username,
+            onReactionError: _snack,
           ),
         ));
       } else {
         items.add(MessageBubble(
           message: m,
+          chatId: widget.chatId,
           isMine: isMine,
           isRead: isRead,
+          onReactionError: _snack,
         ));
       }
     }
@@ -414,6 +422,46 @@ class _ChatScreenState extends State<ChatScreen> {
     );
   }
 
+  void _stopSearching() {
+    setState(() {
+      _searching = false;
+      _query = '';
+      _searchText.clear();
+    });
+  }
+
+  Widget _searchBar() {
+    return Container(
+      padding: const EdgeInsets.fromLTRB(12, 8, 12, 4),
+      color: Theme.of(context).colorScheme.surface,
+      child: TextField(
+        controller: _searchText,
+        autofocus: true,
+        onChanged: (String v) =>
+            setState(() => _query = v.trim()),
+        decoration: InputDecoration(
+          hintText: S.searchMessages,
+          prefixIcon: const Icon(Icons.search),
+          suffixIcon: IconButton(
+            icon: const Icon(Icons.close),
+            tooltip: S.cancel,
+            onPressed: _stopSearching,
+          ),
+          border: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(24),
+            borderSide: BorderSide.none,
+          ),
+          filled: true,
+          fillColor: Theme.of(context)
+              .colorScheme
+              .surfaceContainerHighest,
+          contentPadding:
+              const EdgeInsets.symmetric(vertical: 10),
+        ),
+      ),
+    );
+  }
+
   // ---------- build ----------
 
   String get _title {
@@ -453,6 +501,18 @@ class _ChatScreenState extends State<ChatScreen> {
           ],
         ),
         actions: [
+          IconButton(
+            icon: Icon(
+                _searching ? Icons.close : Icons.search),
+            tooltip: S.search,
+            onPressed: () {
+              if (_searching) {
+                _stopSearching();
+              } else {
+                setState(() => _searching = true);
+              }
+            },
+          ),
           if (!widget.isGroup)
             IconButton(
               icon: const Icon(Icons.call),
@@ -462,6 +522,7 @@ class _ChatScreenState extends State<ChatScreen> {
       ),
       body: Column(
         children: [
+          if (_searching) _searchBar(),
           Expanded(
             child: StreamBuilder<List<ChatMessage>>(
               stream: ChatService.messagesStream(widget.chatId),
@@ -471,7 +532,15 @@ class _ChatScreenState extends State<ChatScreen> {
                   return Center(
                       child: CircularProgressIndicator());
                 }
-                final msgs = snap.data ?? [];
+                List<ChatMessage> msgs = snap.data ?? [];
+                final q = _query.toLowerCase();
+                if (q.isNotEmpty) {
+                  msgs = msgs
+                      .where((ChatMessage m) =>
+                          m.type == 'text' &&
+                          m.text.toLowerCase().contains(q))
+                      .toList();
+                }
                 if (msgs.isNotEmpty && _uid.isNotEmpty) {
                   unawaited(
                       ChatService.markRead(widget.chatId, _uid));
@@ -483,7 +552,10 @@ class _ChatScreenState extends State<ChatScreen> {
                         _buildItems(msgs, tSnap.data ?? {});
                     if (items.isEmpty) {
                       return Center(
-                          child: Text(S.noMessages));
+                        child: Text(q.isNotEmpty
+                            ? S.noSearchResults
+                            : S.noMessages),
+                      );
                     }
                     return ListView.builder(
                       controller: _scroll,

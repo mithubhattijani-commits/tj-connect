@@ -1,27 +1,145 @@
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
+import 'package:tj_connect/l10n/strings.dart';
 import 'package:tj_connect/models/chat_message.dart';
+import 'package:tj_connect/services/auth_service.dart';
+import 'package:tj_connect/services/chat_service.dart';
 import 'package:tj_connect/theme.dart';
 import 'package:tj_connect/widgets/fullscreen_image.dart';
 import 'package:tj_connect/widgets/voice_message_tile.dart';
 
 /// One chat bubble: text / photo / voice, with time + read ticks.
+/// Long-press a bubble to react with an emoji; reactions render as
+/// chips under the bubble.
 class MessageBubble extends StatelessWidget {
   const MessageBubble({
     super.key,
     required this.message,
+    required this.chatId,
     required this.isMine,
     required this.isRead,
     this.senderName,
+    this.onReactionError,
   });
 
   final ChatMessage message;
+  final String chatId;
   final bool isMine;
   final bool isRead;
   final String? senderName;
 
+  /// Called with a bilingual error string when toggling a reaction fails.
+  final ValueChanged<String>? onReactionError;
+
+  static const List<String> reactionEmojis = [
+    '❤️',
+    '👍',
+    '😂',
+    '😮',
+    '😢',
+    '😡',
+    '🎉',
+  ];
+
   String _time() => DateFormat.Hm().format(message.at);
+
+  Future<void> _react(String emoji) async {
+    final err = await ChatService.toggleReaction(
+        chatId, message.id, emoji);
+    if (err != null) onReactionError?.call(err);
+  }
+
+  Future<void> _showReactionSheet(BuildContext context) async {
+    final picked = await showModalBottomSheet<String>(
+      context: context,
+      builder: (BuildContext sheetCtx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Padding(
+                padding: const EdgeInsets.only(
+                    left: 4, bottom: 8),
+                child: Text(
+                  S.reactToMessage,
+                  style: const TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: <Widget>[
+                  for (final String emoji in reactionEmojis)
+                    InkWell(
+                      onTap: () =>
+                          Navigator.of(sheetCtx).pop(emoji),
+                      child: Padding(
+                        padding:
+                            const EdgeInsets.all(10),
+                        child: Text(
+                          emoji,
+                          style: const TextStyle(
+                              fontSize: 30),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (picked == null || !context.mounted) return;
+    await _react(picked);
+  }
+
+  Widget _reactionsRow() {
+    final entries = message.reactions.entries
+        .where((MapEntry<String, List<String>> e) =>
+            e.value.isNotEmpty)
+        .toList();
+    if (entries.isEmpty) return const SizedBox.shrink();
+    final uid = AuthService.currentUid ?? '';
+    return Padding(
+      padding: const EdgeInsets.only(top: 6),
+      child: Wrap(
+        spacing: 4,
+        runSpacing: 4,
+        children: entries
+            .map((MapEntry<String, List<String>> e) {
+          final mine = e.value.contains(uid);
+          return GestureDetector(
+            onTap: () => _react(e.key),
+            child: Container(
+              padding: const EdgeInsets.symmetric(
+                  horizontal: 8, vertical: 3),
+              decoration: BoxDecoration(
+                color: mine
+                    ? AppTheme.waGreen.withValues(alpha: 0.25)
+                    : Colors.black12,
+                borderRadius: BorderRadius.circular(12),
+                border: mine
+                    ? Border.all(
+                        color: AppTheme.waGreen, width: 1)
+                    : null,
+              ),
+              child: Text(
+                '${e.key} ${e.value.length}',
+                style: const TextStyle(fontSize: 13),
+              ),
+            ),
+          );
+        }).toList(),
+      ),
+    );
+  }
 
   Widget _ticks() {
     if (!isMine) return const SizedBox.shrink();
@@ -166,31 +284,44 @@ class MessageBubble extends StatelessWidget {
         );
     }
 
-    return Align(
-      alignment: isMine ? Alignment.centerRight : Alignment.centerLeft,
-      child: Container(
-        constraints: BoxConstraints(
-          maxWidth: MediaQuery.of(context).size.width * 0.78,
-        ),
-        margin: const EdgeInsets.symmetric(vertical: 3, horizontal: 10),
-        padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 12),
-        decoration: BoxDecoration(
-          color: bg,
-          borderRadius: BorderRadius.only(
-            topLeft: const Radius.circular(12),
-            topRight: const Radius.circular(12),
-            bottomLeft: Radius.circular(isMine ? 12 : 2),
-            bottomRight: Radius.circular(isMine ? 2 : 12),
+    return GestureDetector(
+      onLongPress: () => _showReactionSheet(context),
+      child: Align(
+        alignment:
+            isMine ? Alignment.centerRight : Alignment.centerLeft,
+        child: Container(
+          constraints: BoxConstraints(
+            maxWidth: MediaQuery.of(context).size.width * 0.78,
           ),
-          boxShadow: const [
-            BoxShadow(
-              color: Colors.black12,
-              blurRadius: 1,
-              offset: Offset(0, 1),
+          margin:
+              const EdgeInsets.symmetric(vertical: 3, horizontal: 10),
+          padding: const EdgeInsets.symmetric(
+              vertical: 8, horizontal: 12),
+          decoration: BoxDecoration(
+            color: bg,
+            borderRadius: BorderRadius.only(
+              topLeft: const Radius.circular(12),
+              topRight: const Radius.circular(12),
+              bottomLeft: Radius.circular(isMine ? 12 : 2),
+              bottomRight: Radius.circular(isMine ? 2 : 12),
             ),
-          ],
+            boxShadow: const [
+              BoxShadow(
+                color: Colors.black12,
+                blurRadius: 1,
+                offset: Offset(0, 1),
+              ),
+            ],
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              content,
+              _reactionsRow(),
+            ],
+          ),
         ),
-        child: content,
       ),
     );
   }

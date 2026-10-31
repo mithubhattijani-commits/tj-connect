@@ -74,6 +74,9 @@ class S {
   static String get voiceLabel => _t('voiceLabel');
   static String get holdToRecord => _t('holdToRecord');
   static String get recording => _t('recording');
+  static String get searchMessages => _t('searchMessages');
+  static String get noSearchResults => _t('noSearchResults');
+  static String get reactToMessage => _t('reactToMessage');
 
   // ---- Calls ----
   static String get callBack => _t('callBack');
@@ -211,6 +214,9 @@ const Map<String, String> _ur = {
   'voiceLabel': 'صوتی پیغام',
   'holdToRecord': 'رکوریڈنگ کے لیے دبائے رکھیں',
   'recording': 'ریکارڈ ہو رہا ہے…',
+  'searchMessages': 'پیغامات میں تلاش کریں…',
+  'noSearchResults': 'کوئی پیغام نہیں ملا',
+  'reactToMessage': 'پیغام پر رد عمل دیں',
   'callBack': 'دوبارہ کال کریں',
   'noCalls': 'ابھی کوئی کال نہیں',
   'missed': 'مسڈ کال',
@@ -335,6 +341,9 @@ const Map<String, String> _en = {
   'voiceLabel': 'Voice message',
   'holdToRecord': 'Hold to record',
   'recording': 'Recording…',
+  'searchMessages': 'Search messages…',
+  'noSearchResults': 'No messages found',
+  'reactToMessage': 'React to message',
   'callBack': 'Call back',
   'noCalls': 'No calls yet',
   'missed': 'Missed call',

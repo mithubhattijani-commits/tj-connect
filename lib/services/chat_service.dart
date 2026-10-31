@@ -282,6 +282,50 @@ class ChatService {
   static String _preview(String text) =>
       text.length > 120 ? '${text.substring(0, 120)}…' : text;
 
+  // ------------------------------------------------------------- reactions
+
+  /// Toggles the current user's [emoji] reaction on a message.
+  /// Returns a bilingual error string or null on success.
+  static Future<String?> toggleReaction(
+      String chatId, String msgId, String emoji) async {
+    final uid = _uid;
+    if (!_ready || uid == null) {
+      return 'فائربیس تیار نہیں / Firebase is not ready';
+    }
+    try {
+      final ref = _db
+          .collection('chats')
+          .doc(chatId)
+          .collection('messages')
+          .doc(msgId);
+      final snap = await ref.get();
+      final data = snap.data() ?? <String, dynamic>{};
+      final rx = data['reactions'];
+      final users = <String>[];
+      if (rx is Map) {
+        final list = rx[emoji];
+        if (list is List) {
+          for (final dynamic e in list) {
+            users.add(e.toString());
+          }
+        }
+      }
+      if (users.contains(uid)) {
+        await ref.update({
+          'reactions.$emoji': FieldValue.arrayRemove([uid]),
+        });
+      } else {
+        await ref.update({
+          'reactions.$emoji': FieldValue.arrayUnion([uid]),
+        });
+      }
+      return null;
+    } catch (e) {
+      _log('toggleReaction', e);
+      return 'رد عمل شامل نہیں ہو سکا / Could not add reaction';
+    }
+  }
+
   // ------------------------------------------------------------------- read
 
   /// Adds [uid] to `readBy` on their unread messages (max 50, batched)
