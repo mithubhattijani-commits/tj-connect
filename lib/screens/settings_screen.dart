@@ -121,6 +121,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
       (_) => false,
     );
   }
+}
+
 
   /// Voluntary rewarded-video support card (Unity Ads).
 ///
