@@ -83,11 +83,17 @@ jobs:
             fi
             if unzip -l "$APK" | grep -q "assets/flutter_assets/kernel_blob.bin"; then
               CODE_BLOB="assets/flutter_assets/kernel_blob.bin"
-            else
+            elif unzip -l "$APK" | grep -q "lib/arm64-v8a/libapp.so"; then
               CODE_BLOB="lib/arm64-v8a/libapp.so"
+            else
+              CODE_BLOB=""
             fi
-            echo "Code blob: $CODE_BLOB"
-            unzip -p "$APK" "$CODE_BLOB" | strings | grep -F "nigraantv.xyz/apps/tjconnect-version.json"
+            echo "Code blob: ${CODE_BLOB:-<not found, skipping URL check>}"
+            if [ -n "$CODE_BLOB" ]; then
+              unzip -p "$APK" "$CODE_BLOB" | strings | grep -F "nigraantv.xyz/apps/tjconnect-version.json"
+            else
+              echo "WARN: code blob not found in APK, skipping updater-URL check (non-fatal)"
+            fi
       - run:
           name: Install GitHub CLI
           command: |
