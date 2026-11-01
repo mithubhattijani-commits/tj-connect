@@ -1,7 +1,7 @@
 name: tj_connect
 description: "TJ Connect — WhatsApp-style messaging app (Phase 1): 1:1 + group chat, voice calls, app hide, in-app updates."
 publish_to: 'none'
-version: 1.0.2+3
+version: 1.0.3+4
 
 environment:
   sdk: ^3.13.7
@@ -42,3 +42,5 @@ dev_dependencies:
 
 flutter:
   uses-material-design: true
+  assets:
+    - assets/jaani_ad_banner.jpg
