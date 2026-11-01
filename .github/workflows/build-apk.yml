@@ -78,8 +78,8 @@ jobs:
           grep -F "application-label:'TJ Connect'" badging.txt
           "$APKSIGNER" verify --print-certs "$APK" | tee certs.txt
           # Signer check is skipped until the day-1 keystore exists and its
-          # SHA-256 is recorded below (replace PLACEHOLDER after creating).
-          if [ "$EXPECTED_SIGNER_SHA256" != "PLACEHOLDER_FILL_AFTER_KEYSTORE_CREATED" ]; then
+          # Day-1 keystore created 1 Nov 2026 - signer SHA-256 recorded below.
+          if [ "$EXPECTED_SIGNER_SHA256" != "EC:32:32:7E:DC:58:A7:33:1A:82:23:FC:95:BE:26:E8:88:5D:0E:66:6B:96:39:2E:F1:5B:D6:59:AE:5A:55:EE" ]; then
             grep -F "Signer #1 certificate SHA-256 digest: $EXPECTED_SIGNER_SHA256" certs.txt
             echo "VERIFY OK: package/version/label/SDKs/signer all match TJ Connect day-1 key"
           else
@@ -97,7 +97,7 @@ jobs:
           echo "Code blob: $CODE_BLOB"
           unzip -p "$APK" "$CODE_BLOB" | strings | grep -F "nigraantv.xyz/apps/tjconnect-version.json"
         env:
-          EXPECTED_SIGNER_SHA256: "PLACEHOLDER_FILL_AFTER_KEYSTORE_CREATED"
+          EXPECTED_SIGNER_SHA256: "EC:32:32:7E:DC:58:A7:33:1A:82:23:FC:95:BE:26:E8:88:5D:0E:66:6B:96:39:2E:F1:5B:D6:59:AE:5A:55:EE"
       - name: Upload APK to Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
