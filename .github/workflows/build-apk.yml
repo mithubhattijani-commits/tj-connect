@@ -81,7 +81,8 @@ jobs:
           # configured (EXPECTED_SIGNER_SHA256 non-empty). Day-1 keystore
           # created 1 Nov 2026 - signer SHA-256 recorded below.
           if [ -n "$EXPECTED_SIGNER_SHA256" ]; then
-            grep -F "Signer #1 certificate SHA-256 digest: $EXPECTED_SIGNER_SHA256" certs.txt
+            ACTUAL_DIGEST=$(grep "Signer #1 certificate SHA-256 digest" certs.txt | awk '{print $NF}' | tr -d ':' | tr '[:upper:]' '[:lower:]')
+            if [ "$ACTUAL_DIGEST" != "$EXPECTED_SIGNER_SHA256" ]; then echo "SIGNER MISMATCH: got $ACTUAL_DIGEST want $EXPECTED_SIGNER_SHA256"; exit 1; fi
             echo "VERIFY OK: package/version/label/SDKs/signer all match TJ Connect day-1 key"
           else
             echo "SKIP signer check: keystore not yet created (dev debug key in use)"
@@ -98,7 +99,7 @@ jobs:
           echo "Code blob: $CODE_BLOB"
           unzip -p "$APK" "$CODE_BLOB" | strings | grep -F "nigraantv.xyz/apps/tjconnect-version.json"
         env:
-          EXPECTED_SIGNER_SHA256: "E0:A9:2C:15:F5:30:8D:54:8C:00:77:9A:BE:E0:9F:14:99:63:27:1F:7B:66:9A:3B:FD:4D:29:BD:B9:5F:3D:3E"
+          EXPECTED_SIGNER_SHA256: "e0a92c15f5308d548c00779abee09f149963271f7b669a3bfd4d29bdb95f3d3e"
       - name: Upload APK to Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
