@@ -1,5 +1,6 @@
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 import 'package:tj_connect/l10n/strings.dart';
 import 'package:tj_connect/models/chat_message.dart';
@@ -10,8 +11,8 @@ import 'package:tj_connect/widgets/fullscreen_image.dart';
 import 'package:tj_connect/widgets/voice_message_tile.dart';
 
 /// One chat bubble: text / photo / voice, with time + read ticks.
-/// Long-press a bubble to react with an emoji; reactions render as
-/// chips under the bubble.
+/// Long-press a bubble for the actions sheet: emoji reactions (rendered
+/// as chips under the bubble), pin/unpin, and copy text.
 class MessageBubble extends StatelessWidget {
   const MessageBubble({
     super.key,
@@ -20,7 +21,9 @@ class MessageBubble extends StatelessWidget {
     required this.isMine,
     required this.isRead,
     this.senderName,
+    this.isPinned = false,
     this.onReactionError,
+    this.onPinError,
   });
 
   final ChatMessage message;
@@ -29,8 +32,14 @@ class MessageBubble extends StatelessWidget {
   final bool isRead;
   final String? senderName;
 
+  /// Whether this bubble is the chat's currently pinned message.
+  final bool isPinned;
+
   /// Called with a bilingual error string when toggling a reaction fails.
   final ValueChanged<String>? onReactionError;
+
+  /// Called with a bilingual error string when pin/unpin fails.
+  final ValueChanged<String>? onPinError;
 
   static const List<String> reactionEmojis = [
     '❤️',
@@ -51,6 +60,8 @@ class MessageBubble extends StatelessWidget {
   }
 
   Future<void> _showReactionSheet(BuildContext context) async {
+    // Result is an emoji, or one of the action markers: 'pin', 'unpin',
+    // 'copy'. Emoji strings can never equal these markers.
     final picked = await showModalBottomSheet<String>(
       context: context,
       builder: (BuildContext sheetCtx) => SafeArea(
@@ -91,12 +102,51 @@ class MessageBubble extends StatelessWidget {
                     ),
                 ],
               ),
+              const Divider(height: 24),
+              ListTile(
+                dense: true,
+                leading: Icon(
+                    isPinned ? Icons.push_pin_outlined : Icons.push_pin),
+                title: Text(isPinned
+                    ? S.unpinMessage
+                    : S.pinMessage),
+                onTap: () => Navigator.of(sheetCtx)
+                    .pop(isPinned ? 'unpin' : 'pin'),
+              ),
+              if (message.type == 'text' && message.text.isNotEmpty)
+                ListTile(
+                  dense: true,
+                  leading: const Icon(Icons.content_copy),
+                  title: Text(S.copyText),
+                  onTap: () =>
+                      Navigator.of(sheetCtx).pop('copy'),
+                ),
             ],
           ),
         ),
       ),
     );
     if (picked == null || !context.mounted) return;
+    if (picked == 'pin') {
+      final err = await ChatService.pinMessage(chatId, message,
+          senderName: senderName);
+      if (err != null) onPinError?.call(err);
+      return;
+    }
+    if (picked == 'unpin') {
+      final err = await ChatService.unpinMessage(chatId);
+      if (err != null) onPinError?.call(err);
+      return;
+    }
+    if (picked == 'copy') {
+      await Clipboard.setData(ClipboardData(text: message.text));
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(S.copiedNote)),
+        );
+      }
+      return;
+    }
     await _react(picked);
   }
 

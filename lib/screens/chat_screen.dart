@@ -10,6 +10,7 @@ import 'package:tj_connect/l10n/strings.dart';
 import 'package:tj_connect/models/app_user.dart';
 import 'package:tj_connect/models/chat_message.dart';
 import 'package:tj_connect/models/chat_thread.dart';
+import 'package:tj_connect/models/pinned_message.dart';
 import 'package:tj_connect/screens/call/outgoing_call_screen.dart';
 import 'package:tj_connect/services/auth_service.dart';
 import 'package:tj_connect/services/call_service.dart';
@@ -62,6 +63,10 @@ class _ChatScreenState extends State<ChatScreen> {
   String _query = '';
   DateTime? _recStart;
   final Map<String, Future<AppUser?>> _userCache = {};
+
+  /// Marks the bubble of the currently pinned message so the pinned
+  /// banner can scroll it into view.
+  final GlobalKey _pinKey = GlobalKey();
 
   String get _uid => AuthService.currentUid ?? '';
 
@@ -278,8 +283,8 @@ class _ChatScreenState extends State<ChatScreen> {
     );
   }
 
-  List<Widget> _buildItems(
-      List<ChatMessage> msgs, Map<String, bool> typing) {
+  List<Widget> _buildItems(List<ChatMessage> msgs,
+      Map<String, bool> typing, PinnedMessage? pinned) {
     final items = <Widget>[];
     final typingOthers = typing.entries
         .where((e) => e.value && e.key != _uid)
@@ -305,8 +310,10 @@ class _ChatScreenState extends State<ChatScreen> {
           _members.where((u) => u != m.senderId).toList();
       final isRead =
           others.any((u) => m.readBy.contains(u));
+      final isPinnedMsg = pinned != null && m.id == pinned.msgId;
+      Widget bubble;
       if (widget.isGroup && !isMine) {
-        items.add(FutureBuilder<AppUser?>(
+        bubble = FutureBuilder<AppUser?>(
           future: _cachedUser(m.senderId),
           builder: (context, snap) => MessageBubble(
             message: m,
@@ -314,18 +321,26 @@ class _ChatScreenState extends State<ChatScreen> {
             isMine: false,
             isRead: isRead,
             senderName: snap.data?.username,
+            isPinned: isPinnedMsg,
             onReactionError: _snack,
+            onPinError: _snack,
           ),
-        ));
+        );
       } else {
-        items.add(MessageBubble(
+        bubble = MessageBubble(
           message: m,
           chatId: widget.chatId,
           isMine: isMine,
           isRead: isRead,
+          isPinned: isPinnedMsg,
           onReactionError: _snack,
-        ));
+          onPinError: _snack,
+        );
       }
+      if (isPinnedMsg) {
+        bubble = KeyedSubtree(key: _pinKey, child: bubble);
+      }
+      items.add(bubble);
     }
     return items;
   }
@@ -462,6 +477,84 @@ class _ChatScreenState extends State<ChatScreen> {
     );
   }
 
+  // ---------- pinned message ----------
+
+  Future<void> _unpinPinned() async {
+    final err = await ChatService.unpinMessage(widget.chatId);
+    if (err != null) _snack(err);
+  }
+
+  void _jumpToPinned() {
+    final ctx = _pinKey.currentContext;
+    if (ctx == null) {
+      _snack(S.messageNotFound);
+      return;
+    }
+    unawaited(Scrollable.ensureVisible(
+      ctx,
+      duration: const Duration(milliseconds: 400),
+      curve: Curves.easeInOut,
+      alignment: 0.5,
+    ));
+  }
+
+  Widget _pinnedBanner(PinnedMessage pinned) {
+    final scheme = Theme.of(context).colorScheme;
+    return GestureDetector(
+      onTap: _jumpToPinned,
+      child: Container(
+        margin: const EdgeInsets.fromLTRB(10, 6, 10, 0),
+        padding:
+            const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+        decoration: BoxDecoration(
+          color: scheme.surfaceContainerHighest,
+          borderRadius: BorderRadius.circular(12),
+          border: const Border(
+            left: BorderSide(color: AppTheme.waGreen, width: 4),
+          ),
+        ),
+        child: Row(
+          children: [
+            const Icon(Icons.push_pin,
+                size: 18, color: AppTheme.waGreen),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    pinned.senderName.isNotEmpty
+                        ? '${S.pinned} • ${pinned.senderName}'
+                        : S.pinned,
+                    style: const TextStyle(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w700,
+                      color: AppTheme.waGreen,
+                    ),
+                  ),
+                  Text(
+                    pinned.text,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontSize: 13),
+                  ),
+                ],
+              ),
+            ),
+            IconButton(
+              icon: const Icon(Icons.close, size: 18),
+              tooltip: S.unpinMessage,
+              padding: EdgeInsets.zero,
+              constraints: const BoxConstraints(),
+              onPressed: _unpinPinned,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   // ---------- build ----------
 
   String get _title {
@@ -524,9 +617,19 @@ class _ChatScreenState extends State<ChatScreen> {
         children: [
           if (_searching) _searchBar(),
           Expanded(
-            child: StreamBuilder<List<ChatMessage>>(
-              stream: ChatService.messagesStream(widget.chatId),
-              builder: (context, snap) {
+            child: StreamBuilder<PinnedMessage?>(
+              stream: ChatService.pinnedStream(widget.chatId),
+              builder: (context, pSnap) {
+                final PinnedMessage? pinned = pSnap.data;
+                return Column(
+                  children: [
+                    if (pinned != null && !_searching)
+                      _pinnedBanner(pinned),
+                    Expanded(
+                      child: StreamBuilder<List<ChatMessage>>(
+                        stream:
+                            ChatService.messagesStream(widget.chatId),
+                        builder: (context, snap) {
                 if (snap.connectionState ==
                     ConnectionState.waiting) {
                   return Center(
@@ -548,8 +651,8 @@ class _ChatScreenState extends State<ChatScreen> {
                 return StreamBuilder<Map<String, bool>>(
                   stream: ChatService.typingStream(widget.chatId),
                   builder: (context, tSnap) {
-                    final items =
-                        _buildItems(msgs, tSnap.data ?? {});
+                    final items = _buildItems(
+                        msgs, tSnap.data ?? {}, pinned);
                     if (items.isEmpty) {
                       return Center(
                         child: Text(q.isNotEmpty
@@ -569,6 +672,11 @@ class _ChatScreenState extends State<ChatScreen> {
                 );
               },
             ),
+          ),
+        ],
+      ),
+            },
+          ),
           ),
           _inputBar(),
         ],

@@ -7,6 +7,7 @@ import 'package:flutter/foundation.dart';
 import '../models/app_user.dart';
 import '../models/chat_message.dart';
 import '../models/chat_thread.dart';
+import '../models/pinned_message.dart';
 import '../l10n/strings.dart';
 import 'firebase_service.dart';
 import 'storage_service.dart';
@@ -323,6 +324,77 @@ class ChatService {
     } catch (e) {
       _log('toggleReaction', e);
       return 'رد عمل شامل نہیں ہو سکا / Could not add reaction';
+    }
+  }
+
+  // --------------------------------------------------------------- pinning
+
+  /// Emits the chat's currently pinned message, or null when none is pinned.
+  /// Reads `chats/{chatId}.pinned`; members already have update rights on
+  /// the chat doc, so this needs no Firestore rule changes.
+  static Stream<PinnedMessage?> pinnedStream(String chatId) {
+    try {
+      return _db
+          .collection('chats')
+          .doc(chatId)
+          .snapshots()
+          .map((snap) {
+        final raw = snap.data()?['pinned'];
+        if (raw is Map) {
+          final p =
+              PinnedMessage.fromMap(Map<String, dynamic>.from(raw));
+          return p.isValid ? p : null;
+        }
+        return null;
+      });
+    } catch (e) {
+      _log('pinnedStream', e);
+      return Stream<PinnedMessage?>.value(null);
+    }
+  }
+
+  /// Pins [msg] in the chat (replaces any existing pin).
+  /// Returns a bilingual error string or null on success.
+  static Future<String?> pinMessage(
+      String chatId, ChatMessage msg,
+      {String? senderName}) async {
+    final uid = _uid;
+    if (!_ready || uid == null) {
+      return 'فائربیس تیار نہیں / Firebase is not ready';
+    }
+    try {
+      await _db.collection('chats').doc(chatId).update({
+        'pinned': {
+          'msgId': msg.id,
+          'text': msg.previewText,
+          'senderId': msg.senderId,
+          'senderName': senderName ?? '',
+          'pinnedBy': uid,
+          'pinnedAt': FieldValue.serverTimestamp(),
+        },
+      });
+      return null;
+    } catch (e) {
+      _log('pinMessage', e);
+      return 'پیغام پن نہیں ہو سکا / Could not pin the message';
+    }
+  }
+
+  /// Removes the chat's pinned message, if any.
+  /// Returns a bilingual error string or null on success.
+  static Future<String?> unpinMessage(String chatId) async {
+    final uid = _uid;
+    if (!_ready || uid == null) {
+      return 'فائربیس تیار نہیں / Firebase is not ready';
+    }
+    try {
+      await _db.collection('chats').doc(chatId).update({
+        'pinned': FieldValue.delete(),
+      });
+      return null;
+    } catch (e) {
+      _log('unpinMessage', e);
+      return 'پن نہیں ہٹایا جا سکا / Could not unpin the message';
     }
   }
 

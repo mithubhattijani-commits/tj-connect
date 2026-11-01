@@ -77,6 +77,12 @@ class S {
   static String get searchMessages => _t('searchMessages');
   static String get noSearchResults => _t('noSearchResults');
   static String get reactToMessage => _t('reactToMessage');
+  static String get pinMessage => _t('pinMessage');
+  static String get unpinMessage => _t('unpinMessage');
+  static String get pinned => _t('pinned');
+  static String get copyText => _t('copyText');
+  static String get copiedNote => _t('copiedNote');
+  static String get messageNotFound => _t('messageNotFound');
 
   // ---- Calls ----
   static String get callBack => _t('callBack');
@@ -227,6 +233,12 @@ const Map<String, String> _ur = {
   'searchMessages': 'پیغامات میں تلاش کریں…',
   'noSearchResults': 'کوئی پیغام نہیں ملا',
   'reactToMessage': 'پیغام پر رد عمل دیں',
+  'pinMessage': 'پیغام پن کریں',
+  'unpinMessage': 'پن ہٹائیں',
+  'pinned': 'پن شدہ',
+  'copyText': 'کاپی کریں',
+  'copiedNote': 'کاپی ہو گیا',
+  'messageNotFound': 'پیغام نہیں ملا',
   'callBack': 'دوبارہ کال کریں',
   'noCalls': 'ابھی کوئی کال نہیں',
   'missed': 'مسڈ کال',
@@ -365,6 +377,12 @@ const Map<String, String> _en = {
   'searchMessages': 'Search messages…',
   'noSearchResults': 'No messages found',
   'reactToMessage': 'React to message',
+  'pinMessage': 'Pin message',
+  'unpinMessage': 'Unpin',
+  'pinned': 'Pinned',
+  'copyText': 'Copy text',
+  'copiedNote': 'Copied',
+  'messageNotFound': 'Message not found',
   'callBack': 'Call back',
   'noCalls': 'No calls yet',
   'missed': 'Missed call',
