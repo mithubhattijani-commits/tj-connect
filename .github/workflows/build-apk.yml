@@ -72,14 +72,15 @@ jobs:
           APKSIGNER=$(ls "$ANDROID_SDK_ROOT"/build-tools/*/apksigner | head -1)
           "$AAPT2" dump badging "$APK" > badging.txt
           cat badging.txt
-          grep -F "package: name='com.tjconnect.app' versionCode='1' versionName='1.0.0'" badging.txt
+          grep -F "package: name='com.tjconnect.app' versionCode='3' versionName='1.0.2'" badging.txt
           grep -F "sdkVersion:'24'" badging.txt
           grep -F "targetSdkVersion:'36'" badging.txt
           grep -F "application-label:'TJ Connect'" badging.txt
           "$APKSIGNER" verify --print-certs "$APK" | tee certs.txt
-          # Signer check is skipped until the day-1 keystore exists and its
-          # Day-1 keystore created 1 Nov 2026 - signer SHA-256 recorded below.
-          if [ "$EXPECTED_SIGNER_SHA256" != "EC:32:32:7E:DC:58:A7:33:1A:82:23:FC:95:BE:26:E8:88:5D:0E:66:6B:96:39:2E:F1:5B:D6:59:AE:5A:55:EE" ]; then
+          # Signer check: runs whenever the day-1 keystore fingerprint is
+          # configured (EXPECTED_SIGNER_SHA256 non-empty). Day-1 keystore
+          # created 1 Nov 2026 - signer SHA-256 recorded below.
+          if [ -n "$EXPECTED_SIGNER_SHA256" ]; then
             grep -F "Signer #1 certificate SHA-256 digest: $EXPECTED_SIGNER_SHA256" certs.txt
             echo "VERIFY OK: package/version/label/SDKs/signer all match TJ Connect day-1 key"
           else
