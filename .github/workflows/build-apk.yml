@@ -98,7 +98,7 @@ jobs:
           echo "Code blob: $CODE_BLOB"
           unzip -p "$APK" "$CODE_BLOB" | strings | grep -F "nigraantv.xyz/apps/tjconnect-version.json"
         env:
-          EXPECTED_SIGNER_SHA256: "EC:32:32:7E:DC:58:A7:33:1A:82:23:FC:95:BE:26:E8:88:5D:0E:66:6B:96:39:2E:F1:5B:D6:59:AE:5A:55:EE"
+          EXPECTED_SIGNER_SHA256: "E0:A9:2C:15:F5:30:8D:54:8C:00:77:9A:BE:E0:9F:14:99:63:27:1F:7B:66:9A:3B:FD:4D:29:BD:B9:5F:3D:3E"
       - name: Upload APK to Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
