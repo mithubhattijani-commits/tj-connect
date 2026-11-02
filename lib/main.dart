@@ -14,6 +14,7 @@ import 'package:tj_connect/services/call_service.dart';
 import 'package:tj_connect/services/chat_service.dart';
 import 'package:tj_connect/services/fcm_service.dart';
 import 'package:tj_connect/services/firebase_service.dart';
+import 'package:tj_connect/services/remote_config_service.dart';
 import 'package:tj_connect/services/unity_ads_service.dart';
 import 'package:tj_connect/theme.dart';
 
@@ -34,6 +35,10 @@ Future<void> main() async {
 
   // Load the saved language (Urdu default) before the UI starts.
   await LanguageService.load();
+
+  // Remote config: returns fast (cache load only); the network refresh
+  // runs in the background and never blocks startup.
+  await remoteConfig.init();
 
   runApp(const TjConnectApp());
 }

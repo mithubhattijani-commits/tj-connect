@@ -72,7 +72,7 @@ jobs:
           APKSIGNER=$(ls "$ANDROID_SDK_ROOT"/build-tools/*/apksigner | head -1)
           "$AAPT2" dump badging "$APK" > badging.txt
           cat badging.txt
-          grep -F "package: name='com.tjconnect.app' versionCode='5' versionName='1.0.4'" badging.txt
+          grep -F "package: name='com.tjconnect.app' versionCode='6' versionName='1.0.5'" badging.txt
           grep -F "sdkVersion:'24'" badging.txt
           grep -F "targetSdkVersion:'36'" badging.txt
           grep -F "application-label:'TJ Connect'" badging.txt
@@ -98,6 +98,8 @@ jobs:
           fi
           echo "Code blob: $CODE_BLOB"
           unzip -p "$APK" "$CODE_BLOB" | strings | grep -F "nigraantv.xyz/apps/tjconnect-version.json"
+          # Remote-config URL must be baked into the shipped code (v1.0.5+).
+          unzip -p "$APK" "$CODE_BLOB" | strings | grep -F "nigraantv.xyz/apps/config/tj-connect.json"
         env:
           EXPECTED_SIGNER_SHA256: "e0a92c15f5308d548c00779abee09f149963271f7b669a3bfd4d29bdb95f3d3e"
       - name: Upload APK to Release
