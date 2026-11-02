@@ -28,7 +28,6 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
-import '../l10n/strings.dart';
 import 'package:open_filex/open_filex.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:path_provider/path_provider.dart';
@@ -47,32 +46,6 @@ class UpdateInfo {
   final String versionName;
   final String url;
   final String notes;
-}
-
-/// Distinguished outcome of a manual update check (Jaani 31 Oct 2026:
-/// "no new version" vs "no internet" vs "update file not found" must
-/// show different messages, not one shared message).
-enum UpdateCheckResult {
-  /// A newer version is available (details in [UpdateCheckOutcome.update]).
-  available,
-
-  /// Installed version is already the latest.
-  upToDate,
-
-  /// No network connectivity.
-  noInternet,
-
-  /// Manifest unreachable (404 / bad response / bad JSON).
-  manifestNotFound,
-}
-
-/// Combined result of [UpdateService.checkForUpdate]: the distinguished
-/// status plus the [UpdateInfo] when a newer version exists.
-class UpdateCheckOutcome {
-  const UpdateCheckOutcome(this.status, [this.update]);
-
-  final UpdateCheckResult status;
-  final UpdateInfo? update;
 }
 
 /// Live progress of the launch APK download, shown in the in-flow
@@ -139,25 +112,10 @@ class UpdateService {
     }
   }
 
-  /// Quick connectivity probe: resolves the update host. Used by the
-  /// manual check to distinguish "no internet" from other failures.
-  static Future<bool> _hasInternetConnection() async {
-    try {
-      final result = await InternetAddress.lookup('nigraantv.xyz')
-          .timeout(const Duration(seconds: 5));
-      return result.isNotEmpty && result.first.rawAddress.isNotEmpty;
-    } catch (_) {
-      return false;
-    }
-  }
-
-  /// Manual-check entry point with distinguished failure modes.
-  /// Returns the status plus [UpdateInfo] when a newer version exists.
-  /// Never throws.
-  static Future<UpdateCheckOutcome> checkForUpdate() async {
-    if (!await _hasInternetConnection()) {
-      return const UpdateCheckOutcome(UpdateCheckResult.noInternet);
-    }
+  /// Returns update info only when a NEWER version exists.
+  /// Never throws: any failure (no network, missing manifest, bad
+  /// JSON, bad version) simply means "no update prompt".
+  static Future<UpdateInfo?> fetchUpdate() async {
     HttpClient? client;
     try {
       client = HttpClient()
@@ -165,49 +123,27 @@ class UpdateService {
       final request = await client.getUrl(Uri.parse(manifestUrl));
       final response =
           await request.close().timeout(const Duration(seconds: 20));
-      if (response.statusCode != HttpStatus.ok) {
-        return const UpdateCheckOutcome(UpdateCheckResult.manifestNotFound);
-      }
+      if (response.statusCode != HttpStatus.ok) return null;
       final body = await response.transform(utf8.decoder).join();
       final data = jsonDecode(body);
-      if (data is! Map<String, dynamic>) {
-        return const UpdateCheckOutcome(UpdateCheckResult.manifestNotFound);
-      }
+      if (data is! Map<String, dynamic>) return null;
       final remoteCode = data['versionCode'];
       final url = data['url'];
-      if (remoteCode is! int || url is! String || url.isEmpty) {
-        return const UpdateCheckOutcome(UpdateCheckResult.manifestNotFound);
-      }
+      if (remoteCode is! int || url is! String || url.isEmpty) return null;
       final info = await PackageInfo.fromPlatform();
       final currentCode = int.tryParse(info.buildNumber) ?? 0;
-      if (remoteCode <= currentCode) {
-        return const UpdateCheckOutcome(UpdateCheckResult.upToDate);
-      }
-      return UpdateCheckOutcome(
-        UpdateCheckResult.available,
-        UpdateInfo(
-          versionCode: remoteCode,
-          versionName: (data['versionName'] as String?) ?? 'v$remoteCode',
-          url: url,
-          notes: (data['notes'] as String?) ?? '',
-        ),
+      if (remoteCode <= currentCode) return null;
+      return UpdateInfo(
+        versionCode: remoteCode,
+        versionName: (data['versionName'] as String?) ?? 'v$remoteCode',
+        url: url,
+        notes: (data['notes'] as String?) ?? '',
       );
-    } on SocketException {
-      return const UpdateCheckOutcome(UpdateCheckResult.noInternet);
     } catch (_) {
-      return const UpdateCheckOutcome(UpdateCheckResult.manifestNotFound);
+      return null;
     } finally {
       client?.close(force: true);
     }
-  }
-
-  /// Returns update info only when a NEWER version exists.
-  /// Never throws: any failure (no network, missing manifest, bad
-  /// JSON, bad version) simply means "no update prompt".
-  /// Used by the silent launch check.
-  static Future<UpdateInfo?> fetchUpdate() async {
-    final outcome = await checkForUpdate();
-    return outcome.update;
   }
 
   /// Launch check: silent unless a newer, NOT-dismissed version exists.
@@ -248,46 +184,35 @@ class UpdateService {
     _showInstallPrompt(context, update, file);
   }
 
-  /// Manual check: shows a specific message for each outcome —
-  /// up-to-date vs no internet vs update file not found (Jaani 31 Oct
-  /// 2026: these must NOT share one message). Shows the update dialog
-  /// regardless of dismissal, as before.
+  /// Manual check: tells the user when nothing newer was found, and
+  /// shows the update dialog regardless of dismissal, as before.
   static Future<void> checkManually(BuildContext context) async {
-    final outcome = await checkForUpdate();
+    final update = await fetchUpdate();
     if (!context.mounted) return;
-    switch (outcome.status) {
-      case UpdateCheckResult.available:
-        if (outcome.update != null) {
-          showUpdateDialog(context, outcome.update!);
-        }
-        return;
-      case UpdateCheckResult.upToDate:
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(S.upToDate)),
-        );
-        return;
-      case UpdateCheckResult.noInternet:
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(S.noInternetForUpdate)),
-        );
-        return;
-      case UpdateCheckResult.manifestNotFound:
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(S.updateFileNotFound)),
-        );
-        return;
+    if (update == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'کوئی نیا ورژن نہیں ملا۔ انٹرنیٹ یا اپ ڈیٹ فائل '
+            'نہ ملنے پر بھی یہی دکھتا ہے۔',
+          ),
+        ),
+      );
+      return;
     }
+    showUpdateDialog(context, update);
   }
 
   static void showUpdateDialog(BuildContext context, UpdateInfo update) {
     showDialog<void>(
       context: context,
       builder: (dialogContext) => AlertDialog(
-        title: Text(S.newVersionTitle(update.versionName)),
+        title: Text('نیا ورژن: ${update.versionName}'),
         content: Text(
           [
             if (update.notes.isNotEmpty) update.notes,
-            S.installManuallyNote,
+            'انسٹال کرنے کے لیے آپ کو خود Install دبانا ہوگا — '
+                'ایپ خود بخود انسٹال نہیں ہو سکتی۔',
           ].join('\n\n'),
         ),
         actions: [
@@ -296,14 +221,14 @@ class UpdateService {
               Navigator.pop(dialogContext);
               _recordDismissed(update.versionCode);
             },
-            child: Text(S.later),
+            child: const Text('بعد میں'),
           ),
           FilledButton(
             onPressed: () {
               Navigator.pop(dialogContext);
               downloadAndInstall(context, update);
             },
-            child: Text(S.updateWord),
+            child: const Text('اپ ڈیٹ'),
           ),
         ],
       ),
@@ -321,11 +246,12 @@ class UpdateService {
     showDialog<void>(
       context: context,
       builder: (dialogContext) => AlertDialog(
-        title: Text(S.updateReadyTitle(update.versionName)),
+        title: Text('نیا ورژن تیار ہے: ${update.versionName}'),
         content: Text(
           [
             if (update.notes.isNotEmpty) update.notes,
-            S.updateReadyNote,
+            'اپ ڈیٹ ڈاؤن لوڈ ہو چکا ہے۔ انسٹال کرنے کے لیے آپ کو خود '
+                'Install دبانا ہوگا — ایپ خود بخود انسٹال نہیں ہو سکتی۔',
           ].join('\n\n'),
         ),
         actions: [
@@ -334,14 +260,14 @@ class UpdateService {
               Navigator.pop(dialogContext);
               _recordDismissed(update.versionCode);
             },
-            child: Text(S.later),
+            child: const Text('بعد میں'),
           ),
           FilledButton(
             onPressed: () {
               Navigator.pop(dialogContext);
               _openInstaller(context, apkFile);
             },
-            child: Text(S.installNow),
+            child: const Text('انسٹال کریں'),
           ),
         ],
       ),
@@ -352,8 +278,12 @@ class UpdateService {
     final result = await OpenFilex.open(apkFile.path);
     if (result.type != ResultType.done && context.mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(S.installPromptHelp),
+        const SnackBar(
+          content: Text(
+            'انسٹال پرومپٹ نہیں کھلا۔ Settings میں TJ Connect '
+            'کے لیے "Install unknown apps" allow کریں، پھر دوبارہ '
+            'اپ ڈیٹ دبائیں۔',
+          ),
         ),
       );
     }
@@ -392,74 +322,66 @@ class UpdateService {
     }
   }
 
-  /// Downloads the APK (with a progress dialog) and fires the system
-  /// install prompt. Never attempts a silent install. Used by the
-  /// manual check's "اپ ڈیٹ" button. The dialog shows REAL progress:
-  /// % done AND % remaining (+ MB done / MB total) while the size is
-  /// known, live status text while it is not.
+  /// Downloads the APK in the BACKGROUND and fires the system install
+  /// prompt when ready. Never attempts a silent install. Used by the
+  /// manual check's "اپ ڈیٹ" button.
+  ///
+  /// Jaani's order (2 Nov 2026): tapping "اپ ڈیٹ" must NOT lock the app
+  /// behind a modal progress dialog. The download runs in the background,
+  /// the user keeps using the app, and the install prompt appears only
+  /// when the APK is ready.
   static Future<void> downloadAndInstall(
     BuildContext context,
     UpdateInfo update,
   ) async {
-    final progress = ValueNotifier<UpdateDownloadProgress?>(null);
-    var dialogOpen = false;
-    showDialog<void>(
-      context: context,
-      barrierDismissible: false,
-      builder: (_) => ValueListenableBuilder<UpdateDownloadProgress?>(
-        valueListenable: progress,
-        builder: (_, value, _) {
-          final known = value != null && value.known;
-          return AlertDialog(
-            title: Text(S.downloadingUpdate),
-            content: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                LinearProgressIndicator(
-                    value: known ? value.fraction : null),
-                const SizedBox(height: 12),
-                Text(
-                  known
-                      ? '${S.percentDone(value.percentDone)}'
-                          '${S.percentLeft(value.percentLeft)}\n${value.mbLine}'
-                      : S.downloading,
-                ),
-              ],
-            ),
-          );
-        },
-      ),
-    );
-    dialogOpen = true;
+    // Non-blocking: tell the user the download started, then get out of
+    // the way. The launchProgress notifier drives any progress UI; the
+    // app stays fully usable while the bytes come down.
+    launchProgress.value =
+        const UpdateDownloadProgress(received: 0, total: -1);
+    if (context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'اپ ڈیٹ بیک گراؤنڈ میں ڈاؤن لوڈ ہو رہی ہے — آپ ایپ '
+            'استعمال کرتے رہیں۔',
+          ),
+          duration: Duration(seconds: 4),
+        ),
+      );
+    }
     try {
       final file = await _apkFile(update.versionCode);
       if (await file.exists()) await file.delete();
       final downloaded = await _downloadApk(update, onProgress: (r, t) {
-        progress.value = UpdateDownloadProgress(received: r, total: t);
+        launchProgress.value = UpdateDownloadProgress(received: r, total: t);
       });
+      launchProgress.value = null;
       if (!context.mounted) return;
-      Navigator.pop(context);
-      dialogOpen = false;
       if (downloaded == null) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(S.downloadFailed),
+          const SnackBar(
+            content: Text(
+              'اپ ڈیٹ ڈاؤن لوڈ نہیں ہو سکا۔ انٹرنیٹ چیک کر کے '
+              'دوبارہ کوشش کریں۔',
+            ),
           ),
         );
         return;
       }
-      await _openInstaller(context, downloaded);
+      _showInstallPrompt(context, update, downloaded);
     } catch (_) {
+      launchProgress.value = null;
       if (context.mounted) {
-        if (dialogOpen) Navigator.pop(context);
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(S.downloadFailed),
+          const SnackBar(
+            content: Text(
+              'اپ ڈیٹ ڈاؤن لوڈ نہیں ہو سکا۔ انٹرنیٹ چیک کر کے '
+              'دوبارہ کوشش کریں۔',
+            ),
           ),
         );
       }
-    } finally {
-      progress.dispose();
     }
   }
 }
