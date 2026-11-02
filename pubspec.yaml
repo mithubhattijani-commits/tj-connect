@@ -1,7 +1,7 @@
 name: tj_connect
 description: "TJ Connect — WhatsApp-style messaging app (Phase 1): 1:1 + group chat, voice calls, app hide, in-app updates."
 publish_to: 'none'
-version: 1.0.3+4
+version: 1.0.4+5
 
 environment:
   sdk: ^3.13.7
