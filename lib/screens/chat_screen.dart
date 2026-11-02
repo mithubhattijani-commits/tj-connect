@@ -15,6 +15,7 @@ import 'package:tj_connect/screens/call/outgoing_call_screen.dart';
 import 'package:tj_connect/services/auth_service.dart';
 import 'package:tj_connect/services/call_service.dart';
 import 'package:tj_connect/services/chat_service.dart';
+import 'package:tj_connect/services/chat_wallpaper_service.dart';
 import 'package:tj_connect/theme.dart';
 import 'package:tj_connect/widgets/message_bubble.dart';
 import 'package:tj_connect/widgets/typing_indicator.dart';
@@ -61,6 +62,12 @@ class _ChatScreenState extends State<ChatScreen> {
   bool _recording = false;
   bool _searching = false;
   String _query = '';
+  String _wallpaperId = ChatWallpaperService.defaultId;
+  final Map<String, GlobalKey> _bubbleKeys = <String, GlobalKey>{};
+  List<String> _matchIds = const <String>[];
+  int _matchIndex = 0;
+  String _matchSig = '';
+  String _lastAutoQuery = '';
   DateTime? _recStart;
   final Map<String, Future<AppUser?>> _userCache = {};
 
@@ -73,6 +80,17 @@ class _ChatScreenState extends State<ChatScreen> {
   List<String> get _members {
     if (widget.isGroup) return widget.thread?.members ?? [_uid];
     return [_uid, widget.peer?.uid ?? ''];
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    ChatWallpaperService.get(widget.chatId).then((String id) {
+      if (!mounted) return;
+      if (id != _wallpaperId) {
+        setState(() => _wallpaperId = id);
+      }
+    });
   }
 
   @override
@@ -337,6 +355,11 @@ class _ChatScreenState extends State<ChatScreen> {
           onPinError: _snack,
         );
       }
+      if (_searching && _query.isNotEmpty) {
+        final GlobalKey bkey = _bubbleKeys.putIfAbsent(
+            m.id, () => GlobalKey());
+        bubble = KeyedSubtree(key: bkey, child: bubble);
+      }
       if (isPinnedMsg) {
         bubble = KeyedSubtree(key: _pinKey, child: bubble);
       }
@@ -441,38 +464,215 @@ class _ChatScreenState extends State<ChatScreen> {
     setState(() {
       _searching = false;
       _query = '';
+      _matchIds = const <String>[];
+      _matchIndex = 0;
+      _matchSig = '';
+      _lastAutoQuery = '';
+      _bubbleKeys.clear();
       _searchText.clear();
     });
   }
 
   Widget _searchBar() {
+    final bool hasQuery = _query.isNotEmpty;
+    final int total = _matchIds.length;
+    final bool canNav = hasQuery && total > 0;
+    final String counter =
+        total == 0 ? '0' : '${_matchIndex + 1} / $total';
     return Container(
-      padding: const EdgeInsets.fromLTRB(12, 8, 12, 4),
+      padding: const EdgeInsets.fromLTRB(12, 8, 4, 4),
       color: Theme.of(context).colorScheme.surface,
-      child: TextField(
-        controller: _searchText,
-        autofocus: true,
-        onChanged: (String v) =>
-            setState(() => _query = v.trim()),
-        decoration: InputDecoration(
-          hintText: S.searchMessages,
-          prefixIcon: const Icon(Icons.search),
-          suffixIcon: IconButton(
-            icon: const Icon(Icons.close),
-            tooltip: S.cancel,
-            onPressed: _stopSearching,
+      child: Row(
+        children: [
+          Expanded(
+            child: TextField(
+              controller: _searchText,
+              autofocus: true,
+              onChanged: (String v) =>
+                  setState(() => _query = v.trim()),
+              decoration: InputDecoration(
+                hintText: S.searchMessages,
+                prefixIcon: const Icon(Icons.search),
+                suffixIcon: IconButton(
+                  icon: const Icon(Icons.close),
+                  tooltip: S.cancel,
+                  onPressed: _stopSearching,
+                ),
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(24),
+                  borderSide: BorderSide.none,
+                ),
+                filled: true,
+                fillColor: Theme.of(context)
+                    .colorScheme
+                    .surfaceContainerHighest,
+                contentPadding:
+                    const EdgeInsets.symmetric(vertical: 10),
+              ),
+            ),
           ),
-          border: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(24),
-            borderSide: BorderSide.none,
+          if (hasQuery)
+            Padding(
+              padding:
+                  const EdgeInsets.symmetric(horizontal: 4),
+              child: Text(counter,
+                  style: const TextStyle(fontSize: 12)),
+            ),
+          IconButton(
+            icon: const Icon(Icons.keyboard_arrow_up),
+            onPressed: canNav ? _prevMatch : null,
           ),
-          filled: true,
-          fillColor: Theme.of(context)
-              .colorScheme
-              .surfaceContainerHighest,
-          contentPadding:
-              const EdgeInsets.symmetric(vertical: 10),
-        ),
+          IconButton(
+            icon: const Icon(Icons.keyboard_arrow_down),
+            onPressed: canNav ? _nextMatch : null,
+          ),
+        ],
+      ),
+    );
+  }
+
+  // ---------- search navigation ----------
+
+  void _scrollToMatch(int index) {
+    if (index < 0 || index >= _matchIds.length) return;
+    final BuildContext? ctx =
+        _bubbleKeys[_matchIds[index]]?.currentContext;
+    if (ctx == null) return;
+    unawaited(Scrollable.ensureVisible(
+      ctx,
+      duration: const Duration(milliseconds: 300),
+      curve: Curves.easeInOut,
+      alignment: 0.5,
+    ));
+  }
+
+  void _prevMatch() {
+    if (_matchIds.isEmpty) return;
+    final int next =
+        (_matchIndex - 1 + _matchIds.length) % _matchIds.length;
+    setState(() => _matchIndex = next);
+    _scrollToMatch(next);
+  }
+
+  void _nextMatch() {
+    if (_matchIds.isEmpty) return;
+    final int next = (_matchIndex + 1) % _matchIds.length;
+    setState(() => _matchIndex = next);
+    _scrollToMatch(next);
+  }
+
+  // ---------- chat wallpaper ----------
+
+  BoxDecoration? _wallpaperDecoration() {
+    final List<Color>? colors =
+        ChatWallpaperService.gradientColors(_wallpaperId);
+    if (colors == null) return null;
+    return BoxDecoration(
+      gradient: LinearGradient(
+        begin: Alignment.topCenter,
+        end: Alignment.bottomCenter,
+        colors: colors,
+      ),
+    );
+  }
+
+  Future<void> _openWallpaperPicker() async {
+    final String? picked =
+        await showModalBottomSheet<String>(
+      context: context,
+      builder: (BuildContext sheetCtx) {
+        final int count =
+            ChatWallpaperService.presets.length + 1;
+        return SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(S.wallpaper,
+                    style: const TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w700)),
+                const SizedBox(height: 12),
+                GridView.builder(
+                  shrinkWrap: true,
+                  itemCount: count,
+                  gridDelegate:
+                      const SliverGridDelegateWithFixedCrossAxisCount(
+                    crossAxisCount: 4,
+                    mainAxisSpacing: 12,
+                    crossAxisSpacing: 12,
+                  ),
+                  itemBuilder: (BuildContext ctx, int i) =>
+                      _wallpaperSwatch(sheetCtx, i),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+    if (picked != null && mounted) {
+      await ChatWallpaperService.set(widget.chatId, picked);
+      if (mounted) setState(() => _wallpaperId = picked);
+    }
+  }
+
+  Widget _wallpaperSwatch(BuildContext sheetCtx, int i) {
+    final bool isDefault = i == 0;
+    final String id = isDefault
+        ? ChatWallpaperService.defaultId
+        : ChatWallpaperService.presets[i - 1].id;
+    final String label = isDefault
+        ? S.wallpaperDefault
+        : ChatWallpaperService.presets[i - 1].label;
+    final bool selected = _wallpaperId == id;
+    final List<Color>? colors =
+        ChatWallpaperService.gradientColors(id);
+    return GestureDetector(
+      onTap: () => Navigator.of(sheetCtx).pop(id),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Container(
+            width: 56,
+            height: 56,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              gradient: colors == null
+                  ? null
+                  : LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: colors,
+                    ),
+              color: colors == null
+                  ? Theme.of(sheetCtx)
+                      .colorScheme
+                      .surfaceContainerHighest
+                  : null,
+              border: Border.all(
+                color: selected
+                    ? AppTheme.waGreen
+                    : Colors.grey.shade400,
+                width: selected ? 3 : 1,
+              ),
+            ),
+            child: selected
+                ? const Icon(Icons.check,
+                    color: AppTheme.waGreen)
+                : (isDefault
+                    ? Icon(Icons.format_color_reset,
+                        color: Colors.grey.shade600)
+                    : null),
+          ),
+          const SizedBox(height: 4),
+          Text(label,
+              style: const TextStyle(fontSize: 11),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis),
+        ],
       ),
     );
   }
@@ -606,6 +806,27 @@ class _ChatScreenState extends State<ChatScreen> {
               }
             },
           ),
+          PopupMenuButton<String>(
+            icon: const Icon(Icons.more_vert),
+            tooltip: S.moreOptions,
+            onSelected: (String v) {
+              if (v == 'wallpaper') _openWallpaperPicker();
+            },
+            itemBuilder: (BuildContext ctx) =>
+                <PopupMenuEntry<String>>[
+              PopupMenuItem<String>(
+                value: 'wallpaper',
+                child: Row(
+                  children: [
+                    const Icon(Icons.wallpaper,
+                        color: AppTheme.waGreen),
+                    const SizedBox(width: 10),
+                    Text(S.wallpaper),
+                  ],
+                ),
+              ),
+            ],
+          ),
           if (!widget.isGroup)
             IconButton(
               icon: const Icon(Icons.call),
@@ -617,9 +838,11 @@ class _ChatScreenState extends State<ChatScreen> {
         children: [
           if (_searching) _searchBar(),
           Expanded(
-            child: StreamBuilder<PinnedMessage?>(
-              stream: ChatService.pinnedStream(widget.chatId),
-              builder: (context, pSnap) {
+            child: Container(
+              decoration: _wallpaperDecoration(),
+              child: StreamBuilder<PinnedMessage?>(
+                stream: ChatService.pinnedStream(widget.chatId),
+                builder: (context, pSnap) {
                 final PinnedMessage? pinned = pSnap.data;
                 return Column(
                   children: [
@@ -643,6 +866,34 @@ class _ChatScreenState extends State<ChatScreen> {
                           m.type == 'text' &&
                           m.text.toLowerCase().contains(q))
                       .toList();
+                }
+                final List<String> matchIds =
+                    (_searching && q.isNotEmpty)
+                        ? msgs.reversed
+                            .map((ChatMessage m) => m.id)
+                            .toList()
+                        : const <String>[];
+                final String sig = matchIds.join(',');
+                if (sig != _matchSig) {
+                  final bool isNewQuery =
+                      q != _lastAutoQuery;
+                  _matchSig = sig;
+                  WidgetsBinding.instance
+                      .addPostFrameCallback((_) {
+                    if (!mounted) return;
+                    setState(() {
+                      _matchIds = matchIds;
+                      _matchIndex = 0;
+                    });
+                    if (isNewQuery &&
+                        matchIds.isNotEmpty) {
+                      _lastAutoQuery = q;
+                      WidgetsBinding.instance
+                          .addPostFrameCallback((_) {
+                        if (mounted) _scrollToMatch(0);
+                      });
+                    }
+                  });
                 }
                 if (msgs.isNotEmpty && _uid.isNotEmpty) {
                   unawaited(
@@ -676,6 +927,7 @@ class _ChatScreenState extends State<ChatScreen> {
         ],
       );
             },
+            ),
           ),
           ),
           _inputBar(),

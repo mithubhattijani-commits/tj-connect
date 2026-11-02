@@ -83,6 +83,17 @@ class S {
   static String get copyText => _t('copyText');
   static String get copiedNote => _t('copiedNote');
   static String get messageNotFound => _t('messageNotFound');
+  static String get wallpaper => _t('wallpaper');
+  static String get wallpaperDefault => _t('wallpaperDefault');
+  static String get wallpaperSand => _t('wallpaperSand');
+  static String get wallpaperOcean => _t('wallpaperOcean');
+  static String get wallpaperForest => _t('wallpaperForest');
+  static String get wallpaperSunset => _t('wallpaperSunset');
+  static String get wallpaperLavender => _t('wallpaperLavender');
+  static String get wallpaperRose => _t('wallpaperRose');
+  static String get wallpaperSlate => _t('wallpaperSlate');
+  static String get wallpaperMint => _t('wallpaperMint');
+  static String get moreOptions => _t('moreOptions');
 
   // ---- Calls ----
   static String get callBack => _t('callBack');
@@ -239,6 +250,17 @@ const Map<String, String> _ur = {
   'copyText': 'کاپی کریں',
   'copiedNote': 'کاپی ہو گیا',
   'messageNotFound': 'پیغام نہیں ملا',
+  'wallpaper': 'چیٹ وال پیپر',
+  'wallpaperDefault': 'پہلے جیسا',
+  'wallpaperSand': 'ریت',
+  'wallpaperOcean': 'سمندر',
+  'wallpaperForest': 'جنگل',
+  'wallpaperSunset': 'غروبِ آفتاب',
+  'wallpaperLavender': 'لیونڈر',
+  'wallpaperRose': 'گلاب',
+  'wallpaperSlate': 'سلیٹ',
+  'wallpaperMint': 'پودینہ',
+  'moreOptions': 'مزید آپشنز',
   'callBack': 'دوبارہ کال کریں',
   'noCalls': 'ابھی کوئی کال نہیں',
   'missed': 'مسڈ کال',
@@ -383,6 +405,17 @@ const Map<String, String> _en = {
   'copyText': 'Copy text',
   'copiedNote': 'Copied',
   'messageNotFound': 'Message not found',
+  'wallpaper': 'Chat wallpaper',
+  'wallpaperDefault': 'Default',
+  'wallpaperSand': 'Sand',
+  'wallpaperOcean': 'Ocean',
+  'wallpaperForest': 'Forest',
+  'wallpaperSunset': 'Sunset',
+  'wallpaperLavender': 'Lavender',
+  'wallpaperRose': 'Rose',
+  'wallpaperSlate': 'Slate',
+  'wallpaperMint': 'Mint',
+  'moreOptions': 'More options',
   'callBack': 'Call back',
   'noCalls': 'No calls yet',
   'missed': 'Missed call',
