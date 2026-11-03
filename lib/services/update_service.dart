@@ -320,7 +320,8 @@ class UpdateService {
           .timeout(const Duration(seconds: 15));
       if (id == null) throw StateError('no download id');
       await _saveDownloadId(update.versionCode, id);
-      if (announce && context.mounted) {
+      if (!context.mounted) return;
+      if (announce) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(S.updateBgStarted),
@@ -332,6 +333,7 @@ class UpdateService {
     } catch (_) {
       // Channel broken mid-call: fall back to the legacy Dart download
       // so the update still works.
+      if (!context.mounted) return;
       await _legacyDownloadAndInstall(context, update, announce: announce);
     }
   }
@@ -371,6 +373,7 @@ class UpdateService {
             state == 'unknown') {
           // Still alive in DownloadManager: just resume polling,
           // silently (system notification already shows progress).
+          if (!context.mounted) return;
           _pollDownload(
               context: context, update: update, downloadId: savedId);
           return;
@@ -378,6 +381,7 @@ class UpdateService {
         // failed / not_found: fall through and enqueue fresh.
       }
       // Silent background enqueue — no snackbar on launch.
+      if (!context.mounted) return;
       await _enqueueDownload(context, update, announce: false);
       return;
     }
@@ -546,14 +550,13 @@ class UpdateService {
             ['running', 'pending', 'paused']
                 .contains((status['status'] ?? '').toString())) {
           // Already downloading: announce and just resume polling.
-          if (context.mounted) {
-            ScaffoldMessenger.of(context).showSnackBar(
-              SnackBar(
-                content: Text(S.updateBgStarted),
-                duration: const Duration(seconds: 4),
-              ),
-            );
-          }
+          if (!context.mounted) return;
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(S.updateBgStarted),
+              duration: const Duration(seconds: 4),
+            ),
+          );
           _pollDownload(
               context: context, update: update, downloadId: savedId);
           return;
@@ -562,9 +565,11 @@ class UpdateService {
       // Non-blocking: enqueue in the system DownloadManager, tell the
       // user the download started, then get out of the way. The app
       // stays fully usable while the bytes come down.
+      if (!context.mounted) return;
       await _enqueueDownload(context, update, announce: true);
       return;
     }
+    if (!context.mounted) return;
     await _legacyDownloadAndInstall(context, update, announce: true);
   }
 

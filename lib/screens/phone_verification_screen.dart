@@ -106,7 +106,8 @@ class _PhoneVerificationScreenState extends State<PhoneVerificationScreen> {
                 SizedBox(
                   width: 108,
                   child: DropdownButtonFormField<String>(
-                    value: _countryCode,
+                    key: ValueKey(_countryCode),
+                    initialValue: _countryCode,
                     items: _countryCodes
                         .map((c) => DropdownMenuItem(
                               value: c,
