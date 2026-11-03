@@ -320,8 +320,7 @@ class UpdateService {
           .timeout(const Duration(seconds: 15));
       if (id == null) throw StateError('no download id');
       await _saveDownloadId(update.versionCode, id);
-      if (!context.mounted) return;
-      if (announce) {
+      if (announce && context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(S.updateBgStarted),
@@ -329,6 +328,7 @@ class UpdateService {
           ),
         );
       }
+      if (!context.mounted) return;
       _pollDownload(context: context, update: update, downloadId: id);
     } catch (_) {
       // Channel broken mid-call: fall back to the legacy Dart download
@@ -550,13 +550,15 @@ class UpdateService {
             ['running', 'pending', 'paused']
                 .contains((status['status'] ?? '').toString())) {
           // Already downloading: announce and just resume polling.
+          if (context.mounted) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(
+                content: Text(S.updateBgStarted),
+                duration: const Duration(seconds: 4),
+              ),
+            );
+          }
           if (!context.mounted) return;
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text(S.updateBgStarted),
-              duration: const Duration(seconds: 4),
-            ),
-          );
           _pollDownload(
               context: context, update: update, downloadId: savedId);
           return;

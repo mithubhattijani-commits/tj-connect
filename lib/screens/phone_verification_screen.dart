@@ -106,6 +106,10 @@ class _PhoneVerificationScreenState extends State<PhoneVerificationScreen> {
                 SizedBox(
                   width: 108,
                   child: DropdownButtonFormField<String>(
+                    // `value:` is deprecated; `initialValue` is the
+                    // replacement. A key tied to the selection forces a
+                    // fresh FormField state when the choice changes, so
+                    // the picked code still displays correctly.
                     key: ValueKey(_countryCode),
                     initialValue: _countryCode,
                     items: _countryCodes
