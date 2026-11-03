@@ -31,16 +31,16 @@ class _LinkifiedTextState extends State<LinkifiedText> {
   /// URL (http(s):// or www.) | email | phone (leading + or 10+ digits
   /// with optional separators). URL alternative comes first so a URL
   /// containing digits is not re-matched as a phone number.
-  /// Double-quoted raw strings: a single quote can sit in the pattern,
-  /// and \" is a literal regex-escaped quote (backslash is literal here).
   static final RegExp _pattern = RegExp(
-    r"((?:https?://|www\.)[^\s<>""']+)"
-    r"|([A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,})"
-    r"|(\+\d[\d\s\-().]*\d|\b\d[\d\s\-().]{8,}\d\b)",
+    r'((?:https?://|www\.)[^\s<>"]+)'
+    r'|([A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,})'
+    r'|(\+\d[\d\s\-.()]*\d|\b\d[\d\s\-.()]{8,}\d\b)'
   );
 
-  static final RegExp _trailingPunct =
-      RegExp(r"[.,;:!?)\]}'""‘’“”]+$");
+  /// Punctuation that may trail a matched URL but is not part of it.
+  /// Plain characters (no regex) so the source needs no quote-escaping:
+  /// a raw Dart string cannot contain its own quote character.
+  static const String _punctTail = ".,;:!?)]'‘’“”" + '"';
 
   final List<TapGestureRecognizer> _recognizers =
       <TapGestureRecognizer>[];
@@ -60,27 +60,45 @@ class _LinkifiedTextState extends State<LinkifiedText> {
         decoration: TextDecoration.underline,
       );
 
+  /// Strips trailing punctuation from a URL match.
+  static String _trimTail(String s) {
+    int end = s.length;
+    while (end > 0 && _punctTail.contains(s[end - 1])) {
+      end--;
+    }
+    return s.substring(0, end);
+  }
+
+  /// Removes spaces/dashes/parens from a phone match for the tel: URI.
+  static String _cleanPhone(String s) {
+    const String junk = ' -().' + String.fromCharCode(9);
+    final StringBuffer sb = StringBuffer();
+    for (int i = 0; i < s.length; i++) {
+      final String c = s[i];
+      if (!junk.contains(c)) sb.write(c);
+    }
+    return sb.toString();
+  }
+
   Uri? _targetFor(Match m) {
     final String url = m.group(1) ?? '';
     if (url.isNotEmpty) {
-      final String trimmed = url.replaceAll(_trailingPunct, '');
+      final String trimmed = _trimTail(url);
       if (trimmed.isEmpty) return null;
-      final String withScheme =
-          trimmed.toLowerCase().startsWith('http')
-              ? trimmed
-              : 'https://$trimmed';
+      final String withScheme = trimmed.toLowerCase().startsWith('http')
+          ? trimmed
+          : 'https://$trimmed';
       return Uri.tryParse(withScheme);
     }
     final String email = m.group(2) ?? '';
     if (email.isNotEmpty) {
-      final String trimmed = email.replaceAll(_trailingPunct, '');
+      final String trimmed = _trimTail(email);
       if (trimmed.isEmpty) return null;
       return Uri.tryParse('mailto:$trimmed');
     }
     final String phone = m.group(3) ?? '';
     if (phone.isNotEmpty) {
-      final String cleaned =
-          phone.replaceAll(RegExp(r'[\s\-().]'), '');
+      final String cleaned = _cleanPhone(phone);
       if (cleaned.isEmpty) return null;
       return Uri.tryParse('tel:$cleaned');
     }
@@ -108,7 +126,7 @@ class _LinkifiedTextState extends State<LinkifiedText> {
       String matched = m.group(0) ?? '';
       String plainTail = '';
       if (m.group(1) != null) {
-        final String t = matched.replaceAll(_trailingPunct, '');
+        final String t = _trimTail(matched);
         plainTail = matched.substring(t.length);
         matched = t;
       }
