@@ -14,24 +14,38 @@
 /// The updater is inert until that manifest exists: a missing or
 /// unreachable manifest simply means "no update prompt, no error".
 ///
+/// Background downloads (Jaani's order, 3 Nov 2026): APK downloads go
+/// through Android's DownloadManager via the 'tj_connect/updater'
+/// MethodChannel (system process — the download SURVIVES the app being
+/// killed or backgrounded, shows its own notification, auto-resumes).
+/// The Dart side polls downloadStatus and fires the install prompt once
+/// the download succeeds. A per-version downloadId is persisted in
+/// SharedPreferences, so a download started before an app kill is picked
+/// back up on the next launch.
+///
 /// Nag rule: the launch check no longer nags every launch. A version the
 /// user dismissed ("بعد میں") is recorded under 'dismissed_update_code'
 /// and never prompts again on launch; a future newer version prompts
-/// again. On launch the APK downloads in the BACKGROUND (no progress
-/// dialog) and the install prompt is shown ONCE when it completes. If
-/// that version's APK is already downloaded, the install prompt is shown
-/// directly instead of re-downloading. The manual check still shows its
-/// dialog regardless of dismissal, exactly as before.
+/// again. The manual check still shows its dialog regardless of
+/// dismissal, exactly as before.
+///
+/// Fallback: if the updater platform channel is unavailable (e.g. a
+/// platform without the native code), the service falls back to the old
+/// Dart HttpClient download so updates still work.
 library;
 
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:open_filex/open_filex.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
+import '../l10n/strings.dart';
 
 /// One update entry parsed from the version manifest.
 class UpdateInfo {
@@ -84,15 +98,34 @@ class UpdateService {
   static final ValueNotifier<UpdateDownloadProgress?> launchProgress =
       ValueNotifier<UpdateDownloadProgress?>(null);
 
+  /// Native updater channel (DownloadManager + install intents).
+  static const MethodChannel _updater = MethodChannel('tj_connect/updater');
+
+  /// How often the Dart side polls downloadStatus while a download runs.
+  static const Duration _pollInterval = Duration(seconds: 2);
+
+  /// Hard cap on a polling session — no infinite polling.
+  static const Duration _pollCap = Duration(minutes: 30);
+
+  /// SharedPreferences keys for the per-version system download id.
+  static String _dlIdKey(int versionCode) =>
+      'updater_download_id_v$versionCode';
+
+  /// True when the updater channel is present (Android). Anything else
+  /// (MissingPluginException) means the legacy Dart download is used.
+  static Future<bool> get _channelAvailable async {
+    try {
+      await _updater.invokeMethod<bool>('canInstallPackages');
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
   /// Per-version APK file name, so an already-downloaded APK for the
   /// same version is reused instead of re-downloaded.
   static String _apkFileName(int versionCode) =>
       'tjconnect-update-$versionCode.apk';
-
-  static Future<File> _apkFile(int versionCode) async {
-    final dir = await getTemporaryDirectory();
-    return File('${dir.path}/${_apkFileName(versionCode)}');
-  }
 
   static Future<int?> _dismissedCode() async {
     try {
@@ -109,6 +142,61 @@ class UpdateService {
       await prefs.setInt(dismissedKey, versionCode);
     } catch (_) {
       // Dismissal is best-effort; a missed write only re-prompts once.
+    }
+  }
+
+  static Future<int?> _savedDownloadId(int versionCode) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      return prefs.getInt(_dlIdKey(versionCode));
+    } catch (_) {
+      return null;
+    }
+  }
+
+  static Future<void> _saveDownloadId(int versionCode, int id) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setInt(_dlIdKey(versionCode), id);
+    } catch (_) {
+      // Best-effort: without the id the next launch just re-enqueues.
+    }
+  }
+
+  static Future<void> _clearDownloadId(int versionCode) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.remove(_dlIdKey(versionCode));
+    } catch (_) {}
+  }
+
+  /// Queries the native DownloadManager for a download's state.
+  /// Returns the status map, or null when the channel/query fails.
+  static Future<Map<String, dynamic>?> _downloadStatus(int id) async {
+    try {
+      final result = await _updater
+          .invokeMethod<Map<dynamic, dynamic>>(
+            'downloadStatus',
+            {'downloadId': id},
+          )
+          .timeout(const Duration(seconds: 10));
+      if (result == null) return null;
+      return Map<String, dynamic>.from(result);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Converts a DownloadManager localUri (file://...) to a file path
+  /// usable with installApk. Null when unusable.
+  static String? _pathFromLocalUri(String? localUri) {
+    if (localUri == null || localUri.isEmpty) return null;
+    try {
+      final uri = Uri.parse(localUri);
+      if (uri.scheme == 'file') return uri.toFilePath();
+      return null;
+    } catch (_) {
+      return null;
     }
   }
 
@@ -146,42 +234,166 @@ class UpdateService {
     }
   }
 
+  /// Active progress poll — at most one at a time.
+  static Timer? _pollTimer;
+  static DateTime? _pollStarted;
+
+  static void _stopPolling() {
+    _pollTimer?.cancel();
+    _pollTimer = null;
+    _pollStarted = null;
+    launchProgress.value = null;
+  }
+
+  /// Polls DownloadManager for [downloadId] until it succeeds, fails,
+  /// or the cap expires. On success the install prompt is shown (via
+  /// [onReady], when the context is still valid). Progress feeds the
+  /// in-flow [launchProgress] banner. Never throws, never spins forever.
+  static void _pollDownload({
+    required BuildContext context,
+    required UpdateInfo update,
+    required int downloadId,
+  }) {
+    _stopPolling();
+    _pollStarted = DateTime.now();
+    launchProgress.value =
+        const UpdateDownloadProgress(received: 0, total: -1);
+    _pollTimer = Timer.periodic(_pollInterval, (timer) async {
+      // Hard cap: stop polling rather than spinning forever.
+      if (_pollStarted != null &&
+          DateTime.now().difference(_pollStarted!) > _pollCap) {
+        _stopPolling();
+        return;
+      }
+      final status = await _downloadStatus(downloadId);
+      if (status == null) return; // transient: keep polling.
+      final state = (status['status'] ?? 'unknown').toString();
+      final received = (status['bytesDownloaded'] as int?) ?? 0;
+      final total = (status['bytesTotal'] as int?) ?? -1;
+      launchProgress.value =
+          UpdateDownloadProgress(received: received, total: total);
+      if (state == 'success') {
+        timer.cancel();
+        _pollTimer = null;
+        launchProgress.value = null;
+        await _clearDownloadId(update.versionCode);
+        final path =
+            _pathFromLocalUri(status['localUri']?.toString());
+        if (path == null || !context.mounted) return;
+        // Re-check dismissal: the user may have dismissed while the
+        // download was running.
+        if (await _dismissedCode() == update.versionCode) return;
+        if (!context.mounted) return;
+        _showInstallPrompt(context, update, path);
+      } else if (state == 'failed' || state == 'not_found') {
+        timer.cancel();
+        _pollTimer = null;
+        launchProgress.value = null;
+        await _clearDownloadId(update.versionCode);
+        if (context.mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text(S.downloadFailed)),
+          );
+        }
+      }
+      // running / pending / paused / unknown: keep polling.
+    });
+  }
+
+  /// Enqueues the APK with DownloadManager and starts polling.
+  /// When [announce] is true (manual check), a snackbar tells the user
+  /// the download runs in the background.
+  static Future<void> _enqueueDownload(
+    BuildContext context,
+    UpdateInfo update, {
+    required bool announce,
+  }) async {
+    try {
+      final id = await _updater
+          .invokeMethod<int>(
+            'downloadApk',
+            {
+              'url': update.url,
+              'fileName': _apkFileName(update.versionCode),
+            },
+          )
+          .timeout(const Duration(seconds: 15));
+      if (id == null) throw StateError('no download id');
+      await _saveDownloadId(update.versionCode, id);
+      if (announce && context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(S.updateBgStarted),
+            duration: const Duration(seconds: 4),
+          ),
+        );
+      }
+      _pollDownload(context: context, update: update, downloadId: id);
+    } catch (_) {
+      // Channel broken mid-call: fall back to the legacy Dart download
+      // so the update still works.
+      await _legacyDownloadAndInstall(context, update, announce: announce);
+    }
+  }
+
   /// Launch check: silent unless a newer, NOT-dismissed version exists.
-  /// If its APK is already downloaded, the install prompt is shown
-  /// directly; otherwise the APK downloads in the background and the
-  /// install prompt is shown ONCE on completion. The background download
-  /// shows its real byte progress in the in-flow [launchProgress] banner
-  /// (never silent). A failed background download stays silent.
+  /// A download started before an app kill is picked back up here
+  /// (DownloadManager kept it alive in the system process); when it
+  /// completes the install prompt is shown ONCE. Otherwise the APK is
+  /// enqueued silently and the install prompt appears on completion.
+  /// A failed download stays silent on launch.
   static Future<void> checkOnLaunch(BuildContext context) async {
     final update = await fetchUpdate();
     if (update == null || !context.mounted) return;
     if (await _dismissedCode() == update.versionCode) return;
-    File? existing;
-    try {
-      final file = await _apkFile(update.versionCode);
-      if (await file.exists() && await file.length() > 0) existing = file;
-    } catch (_) {
-      existing = null;
-    }
-    if (!context.mounted) return;
-    if (existing != null) {
-      _showInstallPrompt(context, update, existing);
+
+    if (await _channelAvailable) {
+      // Resume a download that survived an app kill/restart.
+      final savedId = await _savedDownloadId(update.versionCode);
+      if (savedId != null) {
+        final status = await _downloadStatus(savedId);
+        final state = status == null
+            ? 'unknown'
+            : (status['status'] ?? 'unknown').toString();
+        if (state == 'success') {
+          await _clearDownloadId(update.versionCode);
+          final path =
+              _pathFromLocalUri(status!['localUri']?.toString());
+          if (path != null && context.mounted) {
+            if (await _dismissedCode() == update.versionCode) return;
+            if (!context.mounted) return;
+            _showInstallPrompt(context, update, path);
+            return;
+          }
+        } else if (state == 'running' ||
+            state == 'pending' ||
+            state == 'paused' ||
+            state == 'unknown') {
+          // Still alive in DownloadManager: just resume polling,
+          // silently (system notification already shows progress).
+          _pollDownload(
+              context: context, update: update, downloadId: savedId);
+          return;
+        }
+        // failed / not_found: fall through and enqueue fresh.
+      }
+      // Silent background enqueue — no snackbar on launch.
+      await _enqueueDownload(context, update, announce: false);
       return;
     }
-    // Background download: no modal dialog while it runs — progress
-    // shows live in the in-flow banner (real % when size is known).
+
+    // ---- Legacy path (no native updater channel) ----
+    if (!context.mounted) return;
     launchProgress.value =
         const UpdateDownloadProgress(received: 0, total: -1);
-    final file = await _downloadApk(update, onProgress: (r, t) {
+    final file = await _downloadApkLegacy(update, onProgress: (r, t) {
       launchProgress.value = UpdateDownloadProgress(received: r, total: t);
     });
     launchProgress.value = null;
     if (file == null || !context.mounted) return;
-    // Re-check dismissal: the user may have dismissed via a manual
-    // check while this download was running.
     if (await _dismissedCode() == update.versionCode) return;
     if (!context.mounted) return;
-    _showInstallPrompt(context, update, file);
+    _showInstallPromptLegacy(context, update, file);
   }
 
   /// Manual check: tells the user when nothing newer was found, and
@@ -191,11 +403,8 @@ class UpdateService {
     if (!context.mounted) return;
     if (update == null) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text(
-            'کوئی نیا ورژن نہیں ملا۔ انٹرنیٹ یا اپ ڈیٹ فائل '
-            'نہ ملنے پر بھی یہی دکھتا ہے۔',
-          ),
+        SnackBar(
+          content: Text(S.noUpdateFound),
         ),
       );
       return;
@@ -207,12 +416,11 @@ class UpdateService {
     showDialog<void>(
       context: context,
       builder: (dialogContext) => AlertDialog(
-        title: Text('نیا ورژن: ${update.versionName}'),
+        title: Text(S.newVersionTitle(update.versionName)),
         content: Text(
           [
             if (update.notes.isNotEmpty) update.notes,
-            'انسٹال کرنے کے لیے آپ کو خود Install دبانا ہوگا — '
-                'ایپ خود بخود انسٹال نہیں ہو سکتی۔',
+            S.installManuallyNote,
           ].join('\n\n'),
         ),
         actions: [
@@ -221,24 +429,150 @@ class UpdateService {
               Navigator.pop(dialogContext);
               _recordDismissed(update.versionCode);
             },
-            child: const Text('بعد میں'),
+            child: Text(S.later),
           ),
           FilledButton(
             onPressed: () {
               Navigator.pop(dialogContext);
               downloadAndInstall(context, update);
             },
-            child: const Text('اپ ڈیٹ'),
+            child: Text(S.updateWord),
           ),
         ],
       ),
     );
   }
 
-  /// Install prompt shown once a version's APK is ready (already
-  /// downloaded, or just background-downloaded). "بعد میں" dismisses
-  /// this versionCode for good; "انسٹال کریں" fires the system prompt.
+  /// Install prompt shown once a version's APK is ready. "بعد میں"
+  /// dismisses this versionCode for good; "انسٹال کریں" fires the
+  /// system prompt via the native channel.
   static void _showInstallPrompt(
+    BuildContext context,
+    UpdateInfo update,
+    String apkPath,
+  ) {
+    showDialog<void>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text(S.updateReadyTitle(update.versionName)),
+        content: Text(
+          [
+            if (update.notes.isNotEmpty) update.notes,
+            S.updateReadyNote,
+          ].join('\n\n'),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () {
+              Navigator.pop(dialogContext);
+              _recordDismissed(update.versionCode);
+            },
+            child: Text(S.later),
+          ),
+          FilledButton(
+            onPressed: () {
+              Navigator.pop(dialogContext);
+              _openInstaller(context, apkPath);
+            },
+            child: Text(S.installNow),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// Fires the system install prompt for [apkPath]. When the app is not
+  /// allowed to install unknown apps, the user is told where to enable
+  /// it and taken to the settings page.
+  static Future<void> _openInstaller(
+      BuildContext context, String apkPath) async {
+    try {
+      final can = await _updater
+              .invokeMethod<bool>('canInstallPackages')
+              .timeout(const Duration(seconds: 10)) ??
+          false;
+      if (!context.mounted) return;
+      if (!can) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(S.installPromptHelp)),
+        );
+        await _updater.invokeMethod<void>('openInstallSettings');
+        return;
+      }
+      await _updater
+          .invokeMethod<void>('installApk', {'path': apkPath})
+          .timeout(const Duration(seconds: 10));
+    } catch (_) {
+      // Native path failed: fall back to open_filex on the same path.
+      if (!context.mounted) return;
+      final result = await OpenFilex.open(apkPath);
+      if (result.type != ResultType.done && context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(S.installPromptHelp)),
+        );
+      }
+    }
+  }
+
+  /// Downloads the APK in the BACKGROUND (DownloadManager — survives app
+  /// kill) and fires the system install prompt when ready. Never
+  /// attempts a silent install. Used by the manual check's "اپ ڈیٹ"
+  /// button and the force-update dialog.
+  ///
+  /// Jaani's order (2 Nov 2026): tapping "اپ ڈیٹ" must NOT lock the app
+  /// behind a modal progress dialog. The download runs in the
+  /// background, the user keeps using the app, and the install prompt
+  /// appears only when the APK is ready.
+  static Future<void> downloadAndInstall(
+    BuildContext context,
+    UpdateInfo update,
+  ) async {
+    if (await _channelAvailable) {
+      // Fast path: a previous download for this version may already
+      // have finished — install it directly, no re-download.
+      final savedId = await _savedDownloadId(update.versionCode);
+      if (savedId != null) {
+        final status = await _downloadStatus(savedId);
+        if (status != null &&
+            (status['status'] ?? '').toString() == 'success') {
+          await _clearDownloadId(update.versionCode);
+          final path =
+              _pathFromLocalUri(status['localUri']?.toString());
+          if (path != null && context.mounted) {
+            _showInstallPrompt(context, update, path);
+            return;
+          }
+        } else if (status != null &&
+            ['running', 'pending', 'paused']
+                .contains((status['status'] ?? '').toString())) {
+          // Already downloading: announce and just resume polling.
+          if (context.mounted) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(
+                content: Text(S.updateBgStarted),
+                duration: const Duration(seconds: 4),
+              ),
+            );
+          }
+          _pollDownload(
+              context: context, update: update, downloadId: savedId);
+          return;
+        }
+      }
+      // Non-blocking: enqueue in the system DownloadManager, tell the
+      // user the download started, then get out of the way. The app
+      // stays fully usable while the bytes come down.
+      await _enqueueDownload(context, update, announce: true);
+      return;
+    }
+    await _legacyDownloadAndInstall(context, update, announce: true);
+  }
+
+  // ================= Legacy Dart download (fallback) =================
+
+  /// Legacy install prompt using a [File] (open_filex), for platforms
+  /// without the native updater channel.
+  static void _showInstallPromptLegacy(
     BuildContext context,
     UpdateInfo update,
     File apkFile,
@@ -246,12 +580,11 @@ class UpdateService {
     showDialog<void>(
       context: context,
       builder: (dialogContext) => AlertDialog(
-        title: Text('نیا ورژن تیار ہے: ${update.versionName}'),
+        title: Text(S.updateReadyTitle(update.versionName)),
         content: Text(
           [
             if (update.notes.isNotEmpty) update.notes,
-            'اپ ڈیٹ ڈاؤن لوڈ ہو چکا ہے۔ انسٹال کرنے کے لیے آپ کو خود '
-                'Install دبانا ہوگا — ایپ خود بخود انسٹال نہیں ہو سکتی۔',
+            S.updateReadyNote,
           ].join('\n\n'),
         ),
         actions: [
@@ -260,49 +593,41 @@ class UpdateService {
               Navigator.pop(dialogContext);
               _recordDismissed(update.versionCode);
             },
-            child: const Text('بعد میں'),
+            child: Text(S.later),
           ),
           FilledButton(
-            onPressed: () {
+            onPressed: () async {
               Navigator.pop(dialogContext);
-              _openInstaller(context, apkFile);
+              final result = await OpenFilex.open(apkFile.path);
+              if (result.type != ResultType.done && context.mounted) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  SnackBar(content: Text(S.installPromptHelp)),
+                );
+              }
             },
-            child: const Text('انسٹال کریں'),
+            child: Text(S.installNow),
           ),
         ],
       ),
     );
   }
 
-  static Future<void> _openInstaller(BuildContext context, File apkFile) async {
-    final result = await OpenFilex.open(apkFile.path);
-    if (result.type != ResultType.done && context.mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text(
-            'انسٹال پرومپٹ نہیں کھلا۔ Settings میں TJ Connect '
-            'کے لیے "Install unknown apps" allow کریں، پھر دوبارہ '
-            'اپ ڈیٹ دبائیں۔',
-          ),
-        ),
-      );
-    }
-  }
-
-  /// Downloads the APK, reporting real byte progress through
-  /// [onProgress] (received, total; total is -1 when the server hides
-  /// its size). Returns the file on success, null on any failure
-  /// (caller stays silent).
-  static Future<File?> _downloadApk(
+  /// Downloads the APK with Dart HttpClient (legacy path), reporting
+  /// real byte progress through [onProgress] (received, total; total is
+  /// -1 when the server hides its size). Returns the file on success,
+  /// null on any failure (caller stays silent).
+  static Future<File?> _downloadApkLegacy(
     UpdateInfo update, {
     void Function(int received, int total)? onProgress,
   }) async {
     HttpClient? client;
     try {
-      final file = await _apkFile(update.versionCode);
+      final dir = await getTemporaryDirectory();
+      final file = File('${dir.path}/${_apkFileName(update.versionCode)}');
       client = HttpClient()..connectionTimeout = const Duration(seconds: 30);
       final request = await client.getUrl(Uri.parse(update.url));
-      final response = await request.close();
+      final response =
+          await request.close().timeout(const Duration(seconds: 30));
       if (response.statusCode != HttpStatus.ok) return null;
       final total = response.contentLength;
       var received = 0;
@@ -322,64 +647,42 @@ class UpdateService {
     }
   }
 
-  /// Downloads the APK in the BACKGROUND and fires the system install
-  /// prompt when ready. Never attempts a silent install. Used by the
-  /// manual check's "اپ ڈیٹ" button.
-  ///
-  /// Jaani's order (2 Nov 2026): tapping "اپ ڈیٹ" must NOT lock the app
-  /// behind a modal progress dialog. The download runs in the background,
-  /// the user keeps using the app, and the install prompt appears only
-  /// when the APK is ready.
-  static Future<void> downloadAndInstall(
+  /// Legacy manual download: non-blocking snackbar, Dart download,
+  /// install prompt on completion. Used only without the channel.
+  static Future<void> _legacyDownloadAndInstall(
     BuildContext context,
-    UpdateInfo update,
-  ) async {
-    // Non-blocking: tell the user the download started, then get out of
-    // the way. The launchProgress notifier drives any progress UI; the
-    // app stays fully usable while the bytes come down.
+    UpdateInfo update, {
+    required bool announce,
+  }) async {
     launchProgress.value =
         const UpdateDownloadProgress(received: 0, total: -1);
-    if (context.mounted) {
+    if (announce && context.mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text(
-            'اپ ڈیٹ بیک گراؤنڈ میں ڈاؤن لوڈ ہو رہی ہے — آپ ایپ '
-            'استعمال کرتے رہیں۔',
-          ),
-          duration: Duration(seconds: 4),
+        SnackBar(
+          content: Text(S.updateBgStarted),
+          duration: const Duration(seconds: 4),
         ),
       );
     }
     try {
-      final file = await _apkFile(update.versionCode);
-      if (await file.exists()) await file.delete();
-      final downloaded = await _downloadApk(update, onProgress: (r, t) {
+      final downloaded = await _downloadApkLegacy(update,
+          onProgress: (r, t) {
         launchProgress.value = UpdateDownloadProgress(received: r, total: t);
       });
       launchProgress.value = null;
       if (!context.mounted) return;
       if (downloaded == null) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text(
-              'اپ ڈیٹ ڈاؤن لوڈ نہیں ہو سکا۔ انٹرنیٹ چیک کر کے '
-              'دوبارہ کوشش کریں۔',
-            ),
-          ),
+          SnackBar(content: Text(S.downloadFailed)),
         );
         return;
       }
-      _showInstallPrompt(context, update, downloaded);
+      _showInstallPromptLegacy(context, update, downloaded);
     } catch (_) {
       launchProgress.value = null;
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text(
-              'اپ ڈیٹ ڈاؤن لوڈ نہیں ہو سکا۔ انٹرنیٹ چیک کر کے '
-              'دوبارہ کوشش کریں۔',
-            ),
-          ),
+          SnackBar(content: Text(S.downloadFailed)),
         );
       }
     }

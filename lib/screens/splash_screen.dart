@@ -2,12 +2,20 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:tj_connect/l10n/strings.dart';
+import 'package:tj_connect/models/app_user.dart';
 import 'package:tj_connect/screens/auth_screen.dart';
 import 'package:tj_connect/screens/home_screen.dart';
+import 'package:tj_connect/screens/phone_verification_screen.dart';
 import 'package:tj_connect/services/auth_service.dart';
+import 'package:tj_connect/services/phone_verification_service.dart';
 import 'package:tj_connect/theme.dart';
 
-/// Splash: logo + loader, routes on the first AuthService.userStream event.
+/// Splash: logo + loader, then the launch gate:
+///  1. Phone verification (WhatsApp-style, once per install) — unverified
+///     devices go to PhoneVerificationScreen. When Firebase is not
+///     configured (degraded mode) this step is skipped.
+///  2. Existing auth routing — signed-in user → HomeScreen, else
+///     AuthScreen (unchanged behaviour).
 class SplashScreen extends StatefulWidget {
   const SplashScreen({super.key});
 
@@ -16,11 +24,47 @@ class SplashScreen extends StatefulWidget {
 }
 
 class _SplashScreenState extends State<SplashScreen> {
-  StreamSubscription<void>? _sub;
+  StreamSubscription<AppUser?>? _sub;
 
   @override
   void initState() {
     super.initState();
+    _gate();
+  }
+
+  @override
+  void dispose() {
+    _sub?.cancel();
+    super.dispose();
+  }
+
+  /// Phone gate first (bounded: never blocks the launch on a slow
+  /// check), then the regular auth routing.
+  Future<void> _gate() async {
+    bool needsPhone = false;
+    try {
+      needsPhone = await PhoneVerificationService.needsVerification()
+          .timeout(const Duration(seconds: 10), onTimeout: () => false);
+    } catch (_) {
+      needsPhone = false;
+    }
+    if (!mounted) return;
+    if (needsPhone) {
+      Navigator.of(context).pushReplacement(
+        MaterialPageRoute<void>(
+          builder: (_) => PhoneVerificationScreen(
+            onVerified: _routeByAuth,
+          ),
+        ),
+      );
+      return;
+    }
+    _routeByAuth();
+  }
+
+  /// Existing routing: first AuthService.userStream event decides.
+  void _routeByAuth() {
+    _sub?.cancel();
     _sub = AuthService.userStream.take(1).listen((user) {
       if (!mounted) return;
       Navigator.of(context).pushReplacement(
@@ -30,12 +74,6 @@ class _SplashScreenState extends State<SplashScreen> {
         ),
       );
     });
-  }
-
-  @override
-  void dispose() {
-    _sub?.cancel();
-    super.dispose();
   }
 
   @override

@@ -52,6 +52,28 @@ class S {
   static String get errPasswordShort => _t('errPasswordShort');
   static String get errUsernameShort => _t('errUsernameShort');
 
+  // ---- Phone verification (WhatsApp-style) ----
+  static String get phoneVerifyTitle => _t('phoneVerifyTitle');
+  static String get phoneVerifySubtitle => _t('phoneVerifySubtitle');
+  static String get phoneNumberLabel => _t('phoneNumberLabel');
+  static String get sendOtp => _t('sendOtp');
+  static String get otpTitle => _t('otpTitle');
+  static String otpSentTo(String n) =>
+      _t('otpSentTo').replaceAll('{n}', n);
+  static String get otpLabel => _t('otpLabel');
+  static String get verify => _t('verify');
+  static String get resendOtp => _t('resendOtp');
+  static String resendInSeconds(int n) =>
+      _t('resendInSeconds').replaceAll('{n}', n.toString());
+  static String get errInvalidPhone => _t('errInvalidPhone');
+  static String get errWrongOtp => _t('errWrongOtp');
+  static String get errOtpNetwork => _t('errOtpNetwork');
+  static String get errTooManyRequests => _t('errTooManyRequests');
+  static String get otpAutoVerified => _t('otpAutoVerified');
+
+  // ---- Updater (background) ----
+  static String get updateBgStarted => _t('updateBgStarted');
+
   // ---- Chats ----
   static String get newChat => _t('newChat');
   static String get newGroup => _t('newGroup');
@@ -342,6 +364,23 @@ const Map<String, String> _ur = {
   'membersCount': '{n} ممبرز',
   'percentDone': '{n}٪ مکمل — ',
   'percentLeft': '{n}٪ باقی',
+  'updateBgStarted': 'اپ ڈیٹ بیک گراؤنڈ میں ڈاؤن لوڈ ہو رہی ہے',
+  'phoneVerifyTitle': 'فون نمبر کی تصدیق',
+  'phoneVerifySubtitle':
+      'اپنا موبائل نمبر درج کریں۔ ہم تصدیق کے لیے ایس ایم ایس کوڈ بھیجیں گے۔',
+  'phoneNumberLabel': 'موبائل نمبر',
+  'sendOtp': 'کوڈ بھیجیں',
+  'otpTitle': 'کوڈ درج کریں',
+  'otpSentTo': '{n} پر 6 ہندسوں کا کوڈ بھیجا گیا',
+  'otpLabel': 'تصدیقی کوڈ',
+  'verify': 'تصدیق کریں',
+  'resendOtp': 'کوڈ دوبارہ بھیجیں',
+  'resendInSeconds': '{n} سیکنڈ بعد دوبارہ بھیجیں',
+  'errInvalidPhone': 'صحیح موبائل نمبر درج کریں',
+  'errWrongOtp': 'غلط کوڈ ہے — دوبارہ کوشش کریں',
+  'errOtpNetwork': 'نیٹ ورک میں مسئلہ ہے — دوبارہ کوشش کریں',
+  'errTooManyRequests': 'بہت زیادہ درخواستیں — کچھ دیر بعد کوشش کریں',
+  'otpAutoVerified': 'فون نمبر خودکار طور پر تصدیق ہو گیا',
 };
 
 const Map<String, String> _en = {
@@ -499,4 +538,21 @@ const Map<String, String> _en = {
   'membersCount': '{n} members',
   'percentDone': '{d}% done — ',
   'percentLeft': '{d}% left',
+  'updateBgStarted': 'Update background me download ho rahi hai',
+  'phoneVerifyTitle': 'Verify your phone number',
+  'phoneVerifySubtitle':
+      'Enter your mobile number. We will send an SMS code to verify it.',
+  'phoneNumberLabel': 'Mobile number',
+  'sendOtp': 'Send code',
+  'otpTitle': 'Enter the code',
+  'otpSentTo': 'A 6-digit code was sent to {n}',
+  'otpLabel': 'Verification code',
+  'verify': 'Verify',
+  'resendOtp': 'Resend code',
+  'resendInSeconds': 'Resend in {n}s',
+  'errInvalidPhone': 'Enter a valid mobile number',
+  'errWrongOtp': 'Wrong code — please try again',
+  'errOtpNetwork': 'Network problem — please try again',
+  'errTooManyRequests': 'Too many requests — try again later',
+  'otpAutoVerified': 'Phone number verified automatically',
 };
