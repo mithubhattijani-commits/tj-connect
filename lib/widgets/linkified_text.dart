@@ -40,7 +40,7 @@ class _LinkifiedTextState extends State<LinkifiedText> {
   /// Punctuation that may trail a matched URL but is not part of it.
   /// Plain characters (no regex) so the source needs no quote-escaping:
   /// a raw Dart string cannot contain its own quote character.
-  static const String _punctTail = ".,;:!?)]'‘’“”" + '"';
+  static const String _punctTail = ".,;:!?)]'‘’“”" '"';
 
   final List<TapGestureRecognizer> _recognizers =
       <TapGestureRecognizer>[];
@@ -71,7 +71,7 @@ class _LinkifiedTextState extends State<LinkifiedText> {
 
   /// Removes spaces/dashes/parens from a phone match for the tel: URI.
   static String _cleanPhone(String s) {
-    const String junk = ' -().' + String.fromCharCode(9);
+    const String junk = ' -().';
     final StringBuffer sb = StringBuffer();
     for (int i = 0; i < s.length; i++) {
       final String c = s[i];
