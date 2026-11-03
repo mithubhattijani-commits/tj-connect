@@ -273,7 +273,7 @@ class MessageBubble extends StatelessWidget {
             if (message.text.isNotEmpty) ...[
               const SizedBox(height: 6),
               LinkifiedText(
-                message.text,
+                text: message.text,
                 style: TextStyle(color: textColor, fontSize: 15),
               ),
             ],
@@ -326,7 +326,7 @@ class MessageBubble extends StatelessWidget {
               children: [
                 Flexible(
                   child: LinkifiedText(
-                    message.text,
+                    text: message.text,
                     style: TextStyle(color: textColor, fontSize: 15.5),
                   ),
                 ),

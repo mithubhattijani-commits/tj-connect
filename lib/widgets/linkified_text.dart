@@ -31,13 +31,16 @@ class _LinkifiedTextState extends State<LinkifiedText> {
   /// URL (http(s):// or www.) | email | phone (leading + or 10+ digits
   /// with optional separators). URL alternative comes first so a URL
   /// containing digits is not re-matched as a phone number.
+  /// Double-quoted raw strings: a single quote can sit in the pattern,
+  /// and \" is a literal regex-escaped quote (backslash is literal here).
   static final RegExp _pattern = RegExp(
-    r'((?:https?://|www\.)[^\s<>"\']+)'
-    r'|([A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,})'
-    r'|(\\+\d[\d\s\-().]*\d|\b\d[\d\s\-().]{8,}\d\b)',
+    r"((?:https?://|www\.)[^\s<>""']+)"
+    r"|([A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,})"
+    r"|(\+\d[\d\s\-().]*\d|\b\d[\d\s\-().]{8,}\d\b)",
   );
 
-  static final RegExp _trailingPunct = RegExp(r'[.,;:!?)\]}'"‘’“”]+$');
+  static final RegExp _trailingPunct =
+      RegExp(r"[.,;:!?)\]}'""‘’“”]+$");
 
   final List<TapGestureRecognizer> _recognizers =
       <TapGestureRecognizer>[];
