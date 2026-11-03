@@ -4,8 +4,9 @@ import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/material.dart';
 import 'package:tj_connect/theme.dart';
 
-/// Play/pause voice message tile with progress + duration.
-/// Each tile owns its player; disposed with the tile.
+/// Play/pause voice message tile with progress + duration + speed toggle.
+/// Double-speed voice playback (1x → 1.5x → 2x) matches the WhatsApp
+/// Nov 2026 rollout. Each tile owns its player; disposed with the tile.
 class VoiceMessageTile extends StatefulWidget {
   const VoiceMessageTile({
     super.key,
@@ -28,6 +29,10 @@ class _VoiceMessageTileState extends State<VoiceMessageTile> {
   StreamSubscription<void>? _doneSub;
   bool _playing = false;
   Duration _position = Duration.zero;
+
+  /// Playback speeds available on the toggle chip (WhatsApp parity).
+  static const List<double> _speeds = <double>[1.0, 1.5, 2.0];
+  int _speedIndex = 0;
 
   @override
   void initState() {
@@ -60,8 +65,30 @@ class _VoiceMessageTileState extends State<VoiceMessageTile> {
       if (mounted) setState(() => _playing = false);
       return;
     }
+    try {
+      await _player.setPlaybackRate(_speeds[_speedIndex]);
+    } catch (_) {
+      // Speed unsupported on this device: keep default 1x playback.
+    }
     await _player.play(UrlSource(widget.audioUrl));
     if (mounted) setState(() => _playing = true);
+  }
+
+  Future<void> _cycleSpeed() async {
+    final int next = (_speedIndex + 1) % _speeds.length;
+    setState(() => _speedIndex = next);
+    if (_playing) {
+      try {
+        await _player.setPlaybackRate(_speeds[next]);
+      } catch (_) {
+        // Keep playing at the old rate.
+      }
+    }
+  }
+
+  String _speedLabel() {
+    final double s = _speeds[_speedIndex];
+    return s == s.toInt() ? '${s.toInt()}x' : '${s}x';
   }
 
   String _fmt(Duration d) {
@@ -110,8 +137,28 @@ class _VoiceMessageTileState extends State<VoiceMessageTile> {
           ),
         ),
         const SizedBox(width: 8),
+        GestureDetector(
+          onTap: _cycleSpeed,
+          child: Container(
+            padding: const EdgeInsets.symmetric(
+                horizontal: 8, vertical: 4),
+            decoration: BoxDecoration(
+              color: iconColor.withValues(alpha: 0.15),
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: Text(
+              _speedLabel(),
+              style: TextStyle(
+                fontSize: 11,
+                fontWeight: FontWeight.w700,
+                color: iconColor,
+              ),
+            ),
+          ),
+        ),
         Icon(Icons.mic, size: 18, color: iconColor.withValues(alpha: 0.7)),
       ],
     );
   }
 }
+

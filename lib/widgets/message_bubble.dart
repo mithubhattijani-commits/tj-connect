@@ -8,9 +8,11 @@ import 'package:tj_connect/services/auth_service.dart';
 import 'package:tj_connect/services/chat_service.dart';
 import 'package:tj_connect/theme.dart';
 import 'package:tj_connect/widgets/fullscreen_image.dart';
+import 'package:tj_connect/widgets/linkified_text.dart';
 import 'package:tj_connect/widgets/voice_message_tile.dart';
 
 /// One chat bubble: text / photo / voice, with time + read ticks.
+/// Text messages are linkified (tappable URLs, emails, phone numbers).
 /// Long-press a bubble for the actions sheet: emoji reactions (rendered
 /// as chips under the bubble), pin/unpin, and copy text.
 class MessageBubble extends StatelessWidget {
@@ -270,8 +272,10 @@ class MessageBubble extends StatelessWidget {
             ),
             if (message.text.isNotEmpty) ...[
               const SizedBox(height: 6),
-              Text(message.text,
-                  style: TextStyle(color: textColor, fontSize: 15)),
+              LinkifiedText(
+                message.text,
+                style: TextStyle(color: textColor, fontSize: 15),
+              ),
             ],
             const SizedBox(height: 4),
             Align(
@@ -321,7 +325,7 @@ class MessageBubble extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.end,
               children: [
                 Flexible(
-                  child: Text(
+                  child: LinkifiedText(
                     message.text,
                     style: TextStyle(color: textColor, fontSize: 15.5),
                   ),
@@ -376,3 +380,4 @@ class MessageBubble extends StatelessWidget {
     );
   }
 }
+
