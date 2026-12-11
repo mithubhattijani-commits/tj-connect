@@ -117,7 +117,9 @@ class DairyStore extends ChangeNotifier {
   List<DairyEntry> entries = [];
   List<Customer> customers = [];
   String whatsappNumber =
-      '923090808180'; // owner number, settings se changeable
+      '923090808180'; // pehla rabta number, settings se changeable
+  String reportWhatsappNumber =
+      '923085270907'; // rozana daily report isi number par jati hai
   double defaultRate = 180;
   bool loaded = false;
 
@@ -136,6 +138,11 @@ class DairyStore extends ChangeNotifier {
         final wa = j['whatsappNumber'] as String?;
         if (wa != null && wa.replaceAll(RegExp(r'[^0-9]'), '').length >= 10) {
           whatsappNumber = wa;
+        }
+        final reportWa = j['reportWhatsappNumber'] as String?;
+        if (reportWa != null &&
+            reportWa.replaceAll(RegExp(r'[^0-9]'), '').length >= 10) {
+          reportWhatsappNumber = reportWa;
         }
         final rate = (j['defaultRate'] as num? ?? 180).toDouble();
         if (rate > 0) defaultRate = rate;
@@ -157,6 +164,7 @@ class DairyStore extends ChangeNotifier {
       'entries': entries.map((e) => e.toJson()).toList(),
       'customers': customers.map((c) => c.toJson()).toList(),
       'whatsappNumber': whatsappNumber,
+      'reportWhatsappNumber': reportWhatsappNumber,
       'defaultRate': defaultRate,
     });
     // Writes queue mein: tez entries par purana snapshot naye ko na kaate.
@@ -191,6 +199,12 @@ class DairyStore extends ChangeNotifier {
   void setWhatsapp(String n) {
     if (n.replaceAll(RegExp(r'[^0-9]'), '').length < 10) return;
     whatsappNumber = n;
+    _save();
+  }
+
+  void setReportWhatsapp(String n) {
+    if (n.replaceAll(RegExp(r'[^0-9]'), '').length < 10) return;
+    reportWhatsappNumber = n;
     _save();
   }
 

@@ -9,6 +9,8 @@ void main() {
   test('phone normalize aur number parse', () {
     expect(normalizePhone('0309-0808180'), '923090808180');
     expect(normalizePhone('+92 309 0808180'), '923090808180');
+    expect(normalizePhone('0308 5270907'), '923085270907');
+    expect(displayPhone('923085270907'), '0308 5270907');
     expect(parseNum('12,5'), 12.5);
     expect(parseNum(''), isNull);
   });
@@ -20,6 +22,9 @@ void main() {
     expect(s.whatsappNumber, '923090808180');
     s.setWhatsapp('03090808180');
     expect(s.whatsappNumber, '03090808180');
+    expect(s.reportWhatsappNumber, '923085270907');
+    s.setReportWhatsapp('123');
+    expect(s.reportWhatsappNumber, '923085270907');
     s.setDefaultRate(0);
     s.setDefaultRate(-5);
     expect(s.defaultRate, 180);

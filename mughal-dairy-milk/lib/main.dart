@@ -41,6 +41,15 @@ String normalizePhone(String n) {
   return d;
 }
 
+/// 923085270907 -> 0308 5270907 (button par saaf dikhane ke liye).
+String displayPhone(String n) {
+  final d = normalizePhone(n);
+  if (d.length == 12 && d.startsWith('92')) {
+    return '0${d.substring(2, 5)} ${d.substring(5)}';
+  }
+  return n;
+}
+
 Widget logoCircle(double size) => Container(
   padding: const EdgeInsets.all(2),
   decoration: BoxDecoration(
@@ -394,6 +403,7 @@ Future<void> openWhatsApp(String number, [String text = '']) async {
 
 void showSettings(BuildContext context, DairyStore s) {
   final numCtl = TextEditingController(text: s.whatsappNumber);
+  final reportNumCtl = TextEditingController(text: s.reportWhatsappNumber);
   final rateCtl = TextEditingController(text: s.defaultRate.toStringAsFixed(0));
   showDialog(
     context: context,
@@ -406,7 +416,14 @@ void showSettings(BuildContext context, DairyStore s) {
             controller: numCtl,
             keyboardType: TextInputType.phone,
             decoration: const InputDecoration(
-              labelText: 'WhatsApp number (923...)',
+              labelText: 'WhatsApp rabta number 1 (923...)',
+            ),
+          ),
+          TextField(
+            controller: reportNumCtl,
+            keyboardType: TextInputType.phone,
+            decoration: const InputDecoration(
+              labelText: 'Daily report WhatsApp number (923...)',
             ),
           ),
           TextField(
@@ -438,8 +455,12 @@ void showSettings(BuildContext context, DairyStore s) {
         FilledButton(
           onPressed: () {
             final num = normalizePhone(numCtl.text);
+            final reportNum = normalizePhone(reportNumCtl.text);
             final rate = parseNum(rateCtl.text);
-            if (num.length < 10 || rate == null || rate <= 0) {
+            if (num.length < 10 ||
+                reportNum.length < 10 ||
+                rate == null ||
+                rate <= 0) {
               ScaffoldMessenger.of(context).showSnackBar(
                 const SnackBar(
                   content: Text('Sahi WhatsApp number aur rate likhein'),
@@ -448,6 +469,7 @@ void showSettings(BuildContext context, DairyStore s) {
               return;
             }
             s.setWhatsapp(num);
+            s.setReportWhatsapp(reportNum);
             s.setDefaultRate(rate);
             Navigator.pop(context);
           },
@@ -604,9 +626,26 @@ class DashboardTab extends StatelessWidget {
             'Assalam o Alaikum, Mughal Dairy Milk',
           ),
           icon: const Icon(Icons.chat),
-          label: const Text(
-            'WhatsApp par rabta karein',
-            style: TextStyle(fontSize: 17),
+          label: Text(
+            'WhatsApp ${displayPhone(s.whatsappNumber)}',
+            style: const TextStyle(fontSize: 17),
+          ),
+        ),
+        const SizedBox(height: 10),
+        FilledButton.icon(
+          style: FilledButton.styleFrom(
+            backgroundColor: kGreen,
+            foregroundColor: Colors.white,
+            padding: const EdgeInsets.symmetric(vertical: 16),
+          ),
+          onPressed: () => openWhatsApp(
+            s.reportWhatsappNumber,
+            'Assalam o Alaikum, Mughal Dairy Milk',
+          ),
+          icon: const Icon(Icons.chat),
+          label: Text(
+            'WhatsApp report number ${displayPhone(s.reportWhatsappNumber)}',
+            style: const TextStyle(fontSize: 17),
           ),
         ),
       ],
@@ -1426,20 +1465,34 @@ class ReportTab extends StatefulWidget {
 class _ReportTabState extends State<ReportTab> {
   final boundaryKey = GlobalKey();
 
+  Future<File?> makeJpgFile() async {
+    final ctx = boundaryKey.currentContext;
+    if (ctx == null) return null;
+    final boundary = ctx.findRenderObject() as RenderRepaintBoundary;
+    final image = await boundary.toImage(pixelRatio: 2.5);
+    final byteData = await image.toByteData(format: ui.ImageByteFormat.png);
+    if (byteData == null) return null;
+    final decoded = img.decodePng(byteData.buffer.asUint8List());
+    if (decoded == null) return null;
+    final jpg = img.encodeJpg(decoded, quality: 92);
+    final dir = await getTemporaryDirectory();
+    final file = File('${dir.path}/mughal-dairy-report-${widget.date}.jpg');
+    await file.writeAsBytes(jpg);
+    return file;
+  }
+
+  void jpgError() {
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('JPG nahi ban saka, text report bhejein')),
+      );
+    }
+  }
+
   Future<void> shareJpg() async {
     try {
-      final ctx = boundaryKey.currentContext;
-      if (ctx == null) return;
-      final boundary = ctx.findRenderObject() as RenderRepaintBoundary;
-      final image = await boundary.toImage(pixelRatio: 2.5);
-      final byteData = await image.toByteData(format: ui.ImageByteFormat.png);
-      if (byteData == null) return;
-      final decoded = img.decodePng(byteData.buffer.asUint8List());
-      if (decoded == null) return;
-      final jpg = img.encodeJpg(decoded, quality: 92);
-      final dir = await getTemporaryDirectory();
-      final file = File('${dir.path}/mughal-dairy-report-${widget.date}.jpg');
-      await file.writeAsBytes(jpg);
+      final file = await makeJpgFile();
+      if (file == null) return jpgError();
       await SharePlus.instance.share(
         ShareParams(
           files: [XFile(file.path, mimeType: 'image/jpeg')],
@@ -1447,13 +1500,32 @@ class _ReportTabState extends State<ReportTab> {
         ),
       );
     } catch (_) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('JPG nahi ban saka, text report share karein'),
+      jpgError();
+    }
+  }
+
+  /// Ek click: JPG seedha report number ki WhatsApp chat mein attach ho jaye.
+  Future<void> sendJpgWhatsApp() async {
+    try {
+      final file = await makeJpgFile();
+      if (file == null) return jpgError();
+      const channel = MethodChannel('mughal_dairy/whatsapp');
+      final ok = await channel.invokeMethod<bool>('sendImage', {
+        'path': file.path,
+        'number': normalizePhone(widget.store.reportWhatsappNumber),
+        'caption': 'Mughal Dairy Milk daily report ${widget.date}',
+      });
+      if (ok != true) {
+        // WhatsApp na mile to aam share khul jaye, report rukay nahi.
+        await SharePlus.instance.share(
+          ShareParams(
+            files: [XFile(file.path, mimeType: 'image/jpeg')],
+            text: 'Mughal Dairy Milk daily report ${widget.date}',
           ),
         );
       }
+    } catch (_) {
+      jpgError();
     }
   }
 
@@ -1492,7 +1564,19 @@ class _ReportTabState extends State<ReportTab> {
           ),
         ),
         const SizedBox(height: 12),
-        bigButton('Report JPG share karein', Icons.image, () => shareJpg()),
+        bigButton(
+          'Daily report text WhatsApp '
+          '${displayPhone(widget.store.reportWhatsappNumber)} par bhejein',
+          Icons.chat,
+          () => openWhatsApp(widget.store.reportWhatsappNumber, text),
+        ),
+        bigButton(
+          'Daily report JPG WhatsApp '
+          '${displayPhone(widget.store.reportWhatsappNumber)} par bhejein',
+          Icons.image,
+          () => sendJpgWhatsApp(),
+        ),
+        bigButton('Report JPG share karein', Icons.share, () => shareJpg()),
         bigButton(
           'Report text share karein',
           Icons.share,
@@ -1506,11 +1590,6 @@ class _ReportTabState extends State<ReportTab> {
             );
           }
         }),
-        bigButton(
-          'WhatsApp par report bhejein',
-          Icons.chat,
-          () => openWhatsApp(widget.store.whatsappNumber, text),
-        ),
       ],
     );
   }
