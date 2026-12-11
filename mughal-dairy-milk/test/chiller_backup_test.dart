@@ -26,8 +26,8 @@ void main() {
     expect(s.chillerOut('2026-12-11'), 75);
     expect(s.chillerBalance('2026-12-11'), 25);
     final r = buildDailyReport(s, '2026-12-11');
-    expect(r, contains('Chiller IN: Subah 50.0 kg, Dopahar 30.0 kg'));
-    expect(r, contains('Chiller OUT: Subah 40.0 kg, Dopahar 25.0 kg'));
+    expect(r, contains('Chiller IN: Morning 50.0 kg, Afternoon 30.0 kg'));
+    expect(r, contains('Chiller OUT: Morning 40.0 kg, Afternoon 25.0 kg'));
   });
 
   test('backup export restore saara record', () {

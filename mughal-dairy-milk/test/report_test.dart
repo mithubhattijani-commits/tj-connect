@@ -70,84 +70,84 @@ void main() {
     final r = buildDailyReport(store, date);
 
     expect(r, contains('Date: 2026-12-11'));
-    expect(r, contains('Farm doodh: 120.0 kg'));
-    expect(r, contains('Chiller mein aaya: 110.0 kg'));
-    expect(r, contains('Chiller se gaya: 95.0 kg'));
+    expect(r, contains('Farm Milk / فارم دودھ: 120.0 kg'));
+    expect(r, contains('Chiller In / چلر میں آیا: 110.0 kg'));
+    expect(r, contains('Chiller Out / چلر سے گیا: 95.0 kg'));
     // (50+110) - (20+95) = 45
-    expect(r, contains('Chiller balance: 45.0 kg'));
+    expect(r, contains('Chiller Balance / چلر بیلنس: 45.0 kg'));
 
     // Shop 1: aaya 40, sale 30, bacha (20+40)-(5+30)-2 wastage = 23,
     // raqam 3600+2000 + dahi 1000 = 6600
     expect(
       r,
       contains(
-        'Shop 1:\n  Aaya: 40.0 kg\n  Sale: 30.0 kg\n'
-        '  Bacha: 23.0 kg\n  Sale raqam: Rs 6600',
+        'Shop 1:\n  Received / آیا: 40.0 kg\n  Sold / سیل: 30.0 kg\n'
+        '  Remaining / بچا: 23.0 kg\n  Sale Amount / سیل رقم: Rs 6600',
       ),
     );
     // Shop 2: aaya 30, sale 25, bacha 5, raqam 2475+1700 = 4175
     expect(
       r,
       contains(
-        'Shop 2:\n  Aaya: 30.0 kg\n  Sale: 25.0 kg\n'
-        '  Bacha: 5.0 kg\n  Sale raqam: Rs 4175',
+        'Shop 2:\n  Received / آیا: 30.0 kg\n  Sold / سیل: 25.0 kg\n'
+        '  Remaining / بچا: 5.0 kg\n  Sale Amount / سیل رقم: Rs 4175',
       ),
     );
 
     // Dahi: bani 20, biki 10, bachi (10+20)-10 = 20
-    expect(r, contains('Bani: 20.0 kg (doodh laga: 24.0 kg)'));
-    expect(r, contains('Biki: 10.0 kg'));
-    expect(r, contains('Bachi: 20.0 kg'));
+    expect(r, contains('Made / بنی: 20.0 kg (milk used: 24.0 kg)'));
+    expect(r, contains('Sold / بکی: 10.0 kg'));
+    expect(r, contains('Remaining / بچی: 20.0 kg'));
 
     // Rate-wise
-    expect(r, contains('Rs 165 par: 15.0 kg = Rs 2475'));
-    expect(r, contains('Rs 170 par: 10.0 kg = Rs 1700'));
-    expect(r, contains('Rs 180 par: 30.0 kg = Rs 5400'));
-    expect(r, contains('Rs 200 par: 20.0 kg = Rs 4000'));
+    expect(r, contains('Rs 165 rate: 15.0 kg = Rs 2475'));
+    expect(r, contains('Rs 170 rate: 10.0 kg = Rs 1700'));
+    expect(r, contains('Rs 180 rate: 30.0 kg = Rs 5400'));
+    expect(r, contains('Rs 200 rate: 20.0 kg = Rs 4000'));
 
     // Khata 1800 + dahi khata 1000 = 2800; cash 9775 + dahi shop 1000
-    expect(r, contains('Khata sale: 10.0 kg = Rs 2800'));
-    expect(r, contains('Cash wasool (shop sale): Rs 10775'));
-    expect(r, contains('Payment wasool: Rs 2000'));
-    expect(r, contains('Kul cash wasool: Rs 12775'));
-    expect(r, contains('Aaj ka udhaar (khata - payment wasool): Rs 800'));
+    expect(r, contains('Khata Sale / کھاتہ سیل: 10.0 kg = Rs 2800'));
+    expect(r, contains('Cash Received (Shop Sale) / کیش وصول: Rs 10775'));
+    expect(r, contains('Payments Received / ادائیگی وصول: Rs 2000'));
+    expect(r, contains('Total Cash Received / کل کیش وصول: Rs 12775'));
+    expect(r, contains('Today Credit (Udhaar) / آج کا ادھار: Rs 800'));
     // c1: 1000+1800-800+1800-1500=2300, c2: 500+1000-500=1000
-    expect(r, contains('Total baqaya: Rs 3300'));
+    expect(r, contains('Total Balance Due / کل بقایا: Rs 3300'));
 
     expect(
       r,
       contains(
-        'Chiller se gaya: Shop 1 40.0 kg, Shop 2 30.0 kg, '
+        'Chiller Out To / چلر سے گیا: Shop 1 40.0 kg, Shop 2 30.0 kg, '
         'Khata 10.0 kg, Dahi 15.0 kg',
       ),
     );
-    expect(r, contains('Sale raqam: Rs 2000'));
+    expect(r, contains('Sale Amount / سیل رقم: Rs 2000'));
     expect(
       r,
       contains(
-        'Ali: doodh 10.0 kg, dahi 0.0 kg, raqam Rs 1800, '
-        'payment Rs 1500, baqaya Rs 2300',
+        'Ali: milk 10.0 kg, yogurt 0.0 kg, amount Rs 1800, '
+        'paid Rs 1500, balance Rs 2300',
       ),
     );
     expect(
       r,
       contains(
-        'Bilal: doodh 0.0 kg, dahi 5.0 kg, raqam Rs 1000, '
-        'payment Rs 500, baqaya Rs 1000',
+        'Bilal: milk 0.0 kg, yogurt 5.0 kg, amount Rs 1000, '
+        'paid Rs 500, balance Rs 1000',
       ),
     );
     // Kul sale = cash sale 10775 + khata 2800
-    expect(r, contains('Din ki kul sale/earning: Rs 13575'));
-    expect(r, contains('Din ka kul cash wasool: Rs 12775'));
-    expect(r, contains('Kharcha: Rs 1000'));
-    expect(r, contains('Kharcha ke baad cash: Rs 11775'));
+    expect(r, contains('Total Sale / Earning / کل سیل آمدنی: Rs 13575'));
+    expect(r, contains('Total Cash Received / کل کیش وصول: Rs 12775'));
+    expect(r, contains('Expenses / خرچہ: Rs 1000'));
+    expect(r, contains('Cash After Expenses / خرچے کے بعد کیش: Rs 11775'));
     expect(r, contains('Wastage: 3.5 kg'));
   });
 
   test('khaali din par report zero deti hai', () {
     final r = buildDailyReport(DairyStore(), '2026-12-11');
-    expect(r, contains('Farm doodh: 0.0 kg'));
-    expect(r, contains('Koi sale nahi'));
-    expect(r, contains('Total baqaya: Rs 0'));
+    expect(r, contains('Farm Milk / فارم دودھ: 0.0 kg'));
+    expect(r, contains('No sale / کوئی سیل نہیں'));
+    expect(r, contains('Total Balance Due / کل بقایا: Rs 0'));
   });
 }

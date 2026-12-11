@@ -10,31 +10,31 @@ String _rate(double v) =>
 String buildDailyReport(DairyStore store, String date) {
   final b = StringBuffer();
 
-  b.writeln('Mughal Dairy Milk - Daily Report');
+  b.writeln('Mughal Dairy Milk - Daily Report / روزانہ رپورٹ');
   b.writeln('Date: $date');
   b.writeln('------------------------------');
 
   // Farm + chiller
-  b.writeln('Farm doodh: ${_kg(store.farmTotal(date))}');
-  b.writeln('Chiller mein aaya: ${_kg(store.chillerIn(date))}');
-  b.writeln('Chiller se gaya: ${_kg(store.chillerOut(date))}');
-  b.writeln('Chiller balance: ${_kg(store.chillerBalance(date))}');
+  b.writeln('Farm Milk / فارم دودھ: ${_kg(store.farmTotal(date))}');
+  b.writeln('Chiller In / چلر میں آیا: ${_kg(store.chillerIn(date))}');
+  b.writeln('Chiller Out / چلر سے گیا: ${_kg(store.chillerOut(date))}');
+  b.writeln('Chiller Balance / چلر بیلنس: ${_kg(store.chillerBalance(date))}');
   b.writeln(
-    'Chiller IN: Subah ${_kg(store.chillerInSession(date, 'subah'))}, '
-    'Dopahar ${_kg(store.chillerInSession(date, 'dopahar'))}, '
-    'Shaam ${_kg(store.chillerInSession(date, 'shaam'))}',
+    'Chiller IN: Morning ${_kg(store.chillerInSession(date, 'subah'))}, '
+    'Afternoon ${_kg(store.chillerInSession(date, 'dopahar'))}, '
+    'Evening ${_kg(store.chillerInSession(date, 'shaam'))}',
   );
   b.writeln(
-    'Chiller OUT: Subah ${_kg(store.chillerOutSession(date, 'subah'))}, '
-    'Dopahar ${_kg(store.chillerOutSession(date, 'dopahar'))}, '
-    'Shaam ${_kg(store.chillerOutSession(date, 'shaam'))}',
+    'Chiller OUT: Morning ${_kg(store.chillerOutSession(date, 'subah'))}, '
+    'Afternoon ${_kg(store.chillerOutSession(date, 'dopahar'))}, '
+    'Evening ${_kg(store.chillerOutSession(date, 'shaam'))}',
   );
   double outTo(String dest) => store
       .onDate(date)
       .where((e) => e.type == EType.chillerOut && e.dest == dest)
       .fold(0.0, (a, e) => a + e.qty);
   b.writeln(
-    'Chiller se gaya: Shop 1 ${_kg(outTo('shop1'))}, '
+    'Chiller Out To / چلر سے گیا: Shop 1 ${_kg(outTo('shop1'))}, '
     'Shop 2 ${_kg(outTo('shop2'))}, Khata ${_kg(outTo('khata'))}, '
     'Dahi ${_kg(outTo('dahi'))}',
   );
@@ -43,38 +43,40 @@ String buildDailyReport(DairyStore store, String date) {
   // Shops
   for (final shop in [1, 2]) {
     b.writeln('Shop $shop:');
-    b.writeln('  Aaya: ${_kg(store.shopReceived(date, shop))}');
-    b.writeln('  Sale: ${_kg(store.shopSoldQty(date, shop))}');
-    b.writeln('  Bacha: ${_kg(store.shopRemaining(date, shop))}');
-    b.writeln('  Sale raqam: ${_rs(store.shopSaleAmount(date, shop))}');
+    b.writeln('  Received / آیا: ${_kg(store.shopReceived(date, shop))}');
+    b.writeln('  Sold / سیل: ${_kg(store.shopSoldQty(date, shop))}');
+    b.writeln('  Remaining / بچا: ${_kg(store.shopRemaining(date, shop))}');
+    b.writeln(
+      '  Sale Amount / سیل رقم: ${_rs(store.shopSaleAmount(date, shop))}',
+    );
   }
   b.writeln('');
 
   // Dahi
-  b.writeln('Dahi:');
+  b.writeln('Yogurt (Dahi) / دہی:');
   b.writeln(
-    '  Bani: ${_kg(store.dahiMade(date))}'
-    ' (doodh laga: ${_kg(store.dahiMilkUsed(date))})',
+    '  Made / بنی: ${_kg(store.dahiMade(date))}'
+    ' (milk used: ${_kg(store.dahiMilkUsed(date))})',
   );
-  b.writeln('  Biki: ${_kg(store.dahiSoldQty(date))}');
+  b.writeln('  Sold / بکی: ${_kg(store.dahiSoldQty(date))}');
   final dahiSaleAmount = store
       .onDate(date)
       .where((e) => e.type == EType.dahiSale)
       .fold(0.0, (a, e) => a + e.total);
-  b.writeln('  Sale raqam: ${_rs(dahiSaleAmount)}');
-  b.writeln('  Bachi: ${_kg(store.dahiRemaining(date))}');
+  b.writeln('  Sale Amount / سیل رقم: ${_rs(dahiSaleAmount)}');
+  b.writeln('  Remaining / بچی: ${_kg(store.dahiRemaining(date))}');
   b.writeln('');
 
   // Rate-wise sale breakdown
-  b.writeln('Rate-wise sale:');
+  b.writeln('Rate-wise Sale / ریٹ کے حساب سے سیل:');
   final rates = store.rateBreakdown(date);
   if (rates.isEmpty) {
-    b.writeln('  Koi sale nahi');
+    b.writeln('  No sale / کوئی سیل نہیں');
   } else {
     final sorted = rates.keys.toList()..sort();
     for (final rate in sorted) {
       final v = rates[rate]!;
-      b.writeln('  Rs ${_rate(rate)} par: ${_kg(v[0])} = ${_rs(v[1])}');
+      b.writeln('  Rs ${_rate(rate)} rate: ${_kg(v[0])} = ${_rs(v[1])}');
     }
   }
   b.writeln('');
@@ -82,16 +84,22 @@ String buildDailyReport(DairyStore store, String date) {
   // Khata / cash / udhaar
   final khata = store.khataSaleAmount(date);
   final payment = store.paymentsReceived(date);
-  b.writeln('Khata sale: ${_kg(store.khataSaleQty(date))} = ${_rs(khata)}');
-  b.writeln('Cash wasool (shop sale): ${_rs(store.cashSaleAmount(date))}');
-  b.writeln('Payment wasool: ${_rs(payment)}');
-  b.writeln('Kul cash wasool: ${_rs(store.totalCashReceived(date))}');
-  b.writeln('Aaj ka udhaar (khata - payment wasool): ${_rs(khata - payment)}');
-  b.writeln('Total baqaya: ${_rs(store.totalDues(date))}');
+  b.writeln(
+    'Khata Sale / کھاتہ سیل: ${_kg(store.khataSaleQty(date))} = ${_rs(khata)}',
+  );
+  b.writeln(
+    'Cash Received (Shop Sale) / کیش وصول: ${_rs(store.cashSaleAmount(date))}',
+  );
+  b.writeln('Payments Received / ادائیگی وصول: ${_rs(payment)}');
+  b.writeln(
+    'Total Cash Received / کل کیش وصول: ${_rs(store.totalCashReceived(date))}',
+  );
+  b.writeln('Today Credit (Udhaar) / آج کا ادھار: ${_rs(khata - payment)}');
+  b.writeln('Total Balance Due / کل بقایا: ${_rs(store.totalDues(date))}');
   b.writeln('');
 
   // Har khata ki aaj ki detail
-  b.writeln('Khata detail:');
+  b.writeln('Khata Detail / کھاتہ تفصیل:');
   var anyKhata = false;
   for (final c in store.customers) {
     final todays = store
@@ -109,26 +117,82 @@ String buildDailyReport(DairyStore store, String date) {
         .where((e) => e.type == EType.payment)
         .fold(0.0, (a, e) => a + e.total);
     b.writeln(
-      '  ${c.name}: doodh ${_kg(qtyOf(EType.khataSale))}, '
-      'dahi ${_kg(qtyOf(EType.dahiSale))}, raqam ${_rs(amount)}, '
-      'payment ${_rs(paid)}, baqaya ${_rs(store.customerBalance(c.id, date))}',
+      '  ${c.name}: milk ${_kg(qtyOf(EType.khataSale))}, '
+      'yogurt ${_kg(qtyOf(EType.dahiSale))}, amount ${_rs(amount)}, '
+      'paid ${_rs(paid)}, balance ${_rs(store.customerBalance(c.id, date))}',
     );
   }
-  if (!anyKhata) b.writeln('  Aaj koi khata entry nahi');
+  if (!anyKhata) b.writeln('  No khata entry today / آج کوئی کھاتہ انٹری نہیں');
   b.writeln('');
 
   // Din ki kul earning / cash
   final totalSale = store.cashSaleAmount(date) + khata;
-  b.writeln('Din ki kul sale/earning: ${_rs(totalSale)}');
-  b.writeln('Din ka kul cash wasool: ${_rs(store.totalCashReceived(date))}');
+  b.writeln('Total Sale / Earning / کل سیل آمدنی: ${_rs(totalSale)}');
+  b.writeln(
+    'Total Cash Received / کل کیش وصول: ${_rs(store.totalCashReceived(date))}',
+  );
 
   // Kharcha + wastage
-  b.writeln('Kharcha: ${_rs(store.expenses(date))}');
+  b.writeln('Expenses / خرچہ: ${_rs(store.expenses(date))}');
   b.writeln(
-    'Kharcha ke baad cash: '
+    'Cash After Expenses / خرچے کے بعد کیش: '
     '${_rs(store.totalCashReceived(date) - store.expenses(date))}',
   );
   b.writeln('Wastage: ${_kg(store.wastageQty(date))}');
 
+  return b.toString().trimRight();
+}
+
+/// Har 3 din baad chiller clear + hisab alert report.
+String buildChillerThreeDayReport(DairyStore store, String today) {
+  final from = store.chillerPeriodStart(today);
+  final b = StringBuffer()
+    ..writeln(
+      'ALERT: Chiller Clear + Account Due / الرٹ: چلر صاف اور حساب لازم',
+    )
+    ..writeln('Mughal Dairy Milk')
+    ..writeln('Period / مدت: $from to $today')
+    ..writeln('------------------------------')
+    ..writeln(
+      'Chiller In / چلر میں آیا: ${_kg(store.rangeQty(from, today, EType.chillerIn))}',
+    )
+    ..writeln(
+      'Chiller Out / چلر سے گیا: ${_kg(store.rangeQty(from, today, EType.chillerOut))}',
+    )
+    ..writeln(
+      'Chiller Balance / چلر بیلنس: ${_kg(store.chillerBalance(today))}',
+    )
+    ..writeln('Total Sale / کل سیل: ${_rs(store.rangeSaleAmount(from, today))}')
+    ..writeln('Credit (Udhaar) / ادھار: ${_rs(store.rangeUdhaar(from, today))}')
+    ..writeln(
+      'Today chiller must be cleared and account completed. / '
+      'آج چلر صاف کر کے حساب مکمل کرنا ہے۔',
+    );
+  return b.toString().trimRight();
+}
+
+/// 7 ya 10 din ki report (voice assistant se bhi mangi ja sakti hai).
+String buildRangeReport(DairyStore store, String today, int days) {
+  final end = DateTime.tryParse(today) ?? DateTime.now();
+  final from = dateKey(end.subtract(Duration(days: days - 1)));
+  final b = StringBuffer()
+    ..writeln('Mughal Dairy Milk - $days Days Report / $days دن رپورٹ')
+    ..writeln('Period / مدت: $from to $today')
+    ..writeln('------------------------------')
+    ..writeln(
+      'Farm Milk / فارم دودھ: ${_kg(store.rangeQty(from, today, EType.farm))}',
+    )
+    ..writeln(
+      'Chiller In / چلر ان: ${_kg(store.rangeQty(from, today, EType.chillerIn))}',
+    )
+    ..writeln(
+      'Chiller Out / چلر آؤٹ: ${_kg(store.rangeQty(from, today, EType.chillerOut))}',
+    )
+    ..writeln(
+      'Chiller Balance / چلر بیلنس: ${_kg(store.chillerBalance(today))}',
+    )
+    ..writeln('Total Sale / کل سیل: ${_rs(store.rangeSaleAmount(from, today))}')
+    ..writeln('Credit (Udhaar) / ادھار: ${_rs(store.rangeUdhaar(from, today))}')
+    ..writeln('Total Balance Due / کل بقایا: ${_rs(store.totalDues(today))}');
   return b.toString().trimRight();
 }

@@ -9,8 +9,12 @@ import 'package:image/image.dart' as img;
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
+import 'package:record/record.dart';
 
+import 'assistant_parser.dart';
+import 'assistant_ui.dart';
 import 'drive_sync.dart';
+import 'voice_service.dart';
 import 'report.dart';
 import 'store.dart';
 import 'update.dart';
@@ -87,36 +91,53 @@ Widget sectionTitle(String t) => Padding(
 );
 
 /// Aaya / Sale / Bacha jaisi 3 values ek saaf row mein.
-Widget metricRow(List<(String, String)> items) => Row(
-  children: [
-    for (final (label, value) in items)
-      Expanded(
-        child: Container(
-          margin: const EdgeInsets.symmetric(horizontal: 3),
-          padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 6),
-          decoration: BoxDecoration(
-            color: kBg,
-            borderRadius: BorderRadius.circular(12),
-            border: Border.all(color: kBorder),
-          ),
-          child: Column(
-            children: [
-              Text(
-                value,
-                style: const TextStyle(
-                  fontSize: 16,
-                  fontWeight: FontWeight.w800,
-                  color: kGreen,
+Widget metricRow(List<(String, String)> items, {List<VoidCallback?>? onTaps}) =>
+    Row(
+      children: [
+        for (var i = 0; i < items.length; i++)
+          Expanded(
+            child: InkWell(
+              onTap: onTaps != null && i < onTaps.length ? onTaps[i] : null,
+              borderRadius: BorderRadius.circular(12),
+              child: Container(
+                margin: const EdgeInsets.symmetric(horizontal: 3),
+                padding: const EdgeInsets.symmetric(
+                  vertical: 10,
+                  horizontal: 6,
+                ),
+                decoration: BoxDecoration(
+                  color: kBg,
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: kBorder),
+                ),
+                child: Column(
+                  children: [
+                    FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text(
+                        items[i].$2,
+                        maxLines: 1,
+                        style: const TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w800,
+                          color: kGreen,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      items[i].$1,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontSize: 12, color: kMuted),
+                    ),
+                  ],
                 ),
               ),
-              const SizedBox(height: 2),
-              Text(label, style: const TextStyle(fontSize: 12, color: kMuted)),
-            ],
+            ),
           ),
-        ),
-      ),
-  ],
-);
+      ],
+    );
 
 void main() => runApp(const DairyApp());
 
@@ -322,6 +343,10 @@ class HomeShell extends StatefulWidget {
 
 class _HomeShellState extends State<HomeShell> {
   int tab = 0;
+  final assistant = AssistantUiController();
+  final recorder = AudioRecorder();
+  String? recordingPath;
+  AssistantCommand? pendingCommand;
   DateTime date = DateTime.now();
   String get d => dateKey(date);
   DairyStore get s => widget.store;
@@ -330,9 +355,18 @@ class _HomeShellState extends State<HomeShell> {
   void initState() {
     super.initState();
     s.addListener(_driveAutoSave);
-    WidgetsBinding.instance.addPostFrameCallback((_) {
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      if (!mounted) return;
+      s.ensureChillerCycleStart(d);
+      if (s.chillerClearDue(d)) {
+        await showChillerAlert(context, s, d);
+      }
       if (mounted) UpdateService.checkAndShow(context);
       DriveSync.schedule(s);
+      if (VoiceService.supported) {
+        // Urdu voice model background download-once.
+        VoiceService.ensureModel().then((_) {}, onError: (_) {});
+      }
     });
   }
 
@@ -341,7 +375,147 @@ class _HomeShellState extends State<HomeShell> {
   @override
   void dispose() {
     s.removeListener(_driveAutoSave);
+    recorder.dispose();
+    assistant.dispose();
     super.dispose();
+  }
+
+  AssistantCommand parseVoice(String text) => parseAssistantCommand(
+    text,
+    customers: [
+      for (final c in s.customers)
+        AssistantCustomer(id: c.id, name: c.name, rate: c.rate),
+    ],
+    defaultRate: s.defaultRate,
+  );
+
+  void showParsed(String text) {
+    final cmd = parseVoice(text);
+    pendingCommand = cmd;
+    final lines = [
+      ...cmd.confirmation.lines,
+      for (final w in cmd.warnings) 'Warning / تنبیہ: $w',
+      if (cmd.missingFields.isNotEmpty)
+        'Missing / کمی: ${cmd.missingFields.join(', ')}',
+    ];
+    assistant.showConfirmation(transcript: text, summary: lines.join('\n'));
+  }
+
+  Future<void> startRecording() async {
+    try {
+      if (!VoiceService.supported) {
+        assistant.setError(
+          'Voice model is not supported on this phone. Type instead. / '
+          'اس فون پر وائس ماڈل نہیں چلے گا، لکھ کر بھیجیں۔',
+        );
+        return;
+      }
+      if (!await recorder.hasPermission()) {
+        assistant.setError(
+          'Microphone permission needed / مائیک اجازت درکار ہے',
+        );
+        return;
+      }
+      final dir = await getTemporaryDirectory();
+      recordingPath =
+          '${dir.path}/mughal-voice-${DateTime.now().millisecondsSinceEpoch}.wav';
+      await recorder.start(
+        const RecordConfig(
+          encoder: AudioEncoder.wav,
+          sampleRate: 16000,
+          numChannels: 1,
+        ),
+        path: recordingPath!,
+      );
+      assistant.setRecording();
+    } catch (_) {
+      assistant.setError('Recording failed / ریکارڈنگ نہیں ہوئی');
+    }
+  }
+
+  Future<void> stopRecording() async {
+    try {
+      assistant.setTranscribing();
+      final path = await recorder.stop() ?? recordingPath;
+      if (path == null) throw Exception('no recording');
+      final text = await VoiceService.transcribeFile(path);
+      if (text.trim().isEmpty) {
+        assistant.setError(
+          'Voice not understood, try again or type. / آواز سمجھ نہیں آئی۔',
+        );
+        return;
+      }
+      showParsed(text);
+    } catch (_) {
+      assistant.setError(
+        'Voice model/download failed. Type instead. / '
+        'وائس ماڈل نہیں چلا، لکھ کر بھیجیں۔',
+      );
+    }
+  }
+
+  Future<void> confirmAssistant(String text) async {
+    final cmd = parseVoice(text);
+    pendingCommand = cmd;
+    if (cmd.intent == AssistantIntent.report) {
+      final days = cmd.reportDays ?? 7;
+      final report = buildRangeReport(s, d, days);
+      assistant.reset();
+      if (!mounted) return;
+      await showDialog(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: Text('$days Days Report / $days دن رپورٹ'),
+          content: SingleChildScrollView(child: Text(report)),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('Close / بند کریں'),
+            ),
+            OutlinedButton(
+              onPressed: () => openWhatsApp(s.whatsappNumber, report),
+              child: Text('WhatsApp ${displayPhone(s.whatsappNumber)}'),
+            ),
+            OutlinedButton(
+              onPressed: () => openWhatsApp(s.reportWhatsappNumber, report),
+              child: Text('WhatsApp ${displayPhone(s.reportWhatsappNumber)}'),
+            ),
+          ],
+        ),
+      );
+      return;
+    }
+    if (!cmd.isComplete || cmd.entryType == null) {
+      showParsed(text);
+      return;
+    }
+    final entryDate = dateKey(date.add(Duration(days: cmd.dateOffsetDays)));
+    s.addEntry(
+      DairyEntry(
+        id: newId(),
+        date: entryDate,
+        type: cmd.entryType!,
+        qty: cmd.qtyKg ?? 0,
+        rate: cmd.rate ?? 0,
+        amount:
+            cmd.intent == AssistantIntent.payment ||
+                cmd.intent == AssistantIntent.expense
+            ? (cmd.amount ?? 0)
+            : 0,
+        shop: cmd.shop,
+        customerId: cmd.customerId,
+        dest: cmd.dest,
+        session: cmd.session?.value,
+        milkUsed: cmd.milkUsedKg ?? 0,
+        note: cmd.note,
+      ),
+    );
+    assistant.reset();
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Entry saved / انٹری محفوظ ہو گئی')),
+      );
+    }
   }
 
   Future<void> pickDate() async {
@@ -357,7 +531,11 @@ class _HomeShellState extends State<HomeShell> {
   @override
   Widget build(BuildContext context) {
     final pages = [
-      DashboardTab(store: s, date: d),
+      DashboardTab(
+        store: s,
+        date: d,
+        onOpenTab: (i) => setState(() => tab = i),
+      ),
       FarmTab(store: s, date: d),
       ShopsTab(store: s, date: d),
       KhataTab(store: s, date: d),
@@ -385,6 +563,17 @@ class _HomeShellState extends State<HomeShell> {
         ],
       ),
       body: pages[tab],
+      floatingActionButton: AssistantMicButton(
+        controller: assistant,
+        onStartRecord: startRecording,
+        onStopRecord: stopRecording,
+        onTextSubmit: showParsed,
+        onConfirm: confirmAssistant,
+        onCancel: () {
+          pendingCommand = null;
+          assistant.reset();
+        },
+      ),
       bottomNavigationBar: NavigationBar(
         selectedIndex: tab,
         onDestinationSelected: (i) => setState(() => tab = i),
@@ -392,12 +581,48 @@ class _HomeShellState extends State<HomeShell> {
           NavigationDestination(icon: Icon(Icons.home), label: 'Home'),
           NavigationDestination(icon: Icon(Icons.agriculture), label: 'Farm'),
           NavigationDestination(icon: Icon(Icons.store), label: 'Shops'),
-          NavigationDestination(icon: Icon(Icons.book), label: 'Khata'),
+          NavigationDestination(icon: Icon(Icons.book), label: 'Khata / کھاتہ'),
           NavigationDestination(icon: Icon(Icons.summarize), label: 'Report'),
         ],
       ),
     );
   }
+}
+
+Future<void> showChillerAlert(
+  BuildContext context,
+  DairyStore s,
+  String date,
+) async {
+  final text = buildChillerThreeDayReport(s, date);
+  await showDialog(
+    context: context,
+    builder: (ctx) => AlertDialog(
+      title: const Text('Chiller Alert / چلر الرٹ'),
+      content: SingleChildScrollView(child: Text(text)),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(ctx),
+          child: const Text('Later / بعد میں'),
+        ),
+        OutlinedButton(
+          onPressed: () => openWhatsApp(s.whatsappNumber, text),
+          child: Text('WhatsApp ${displayPhone(s.whatsappNumber)}'),
+        ),
+        OutlinedButton(
+          onPressed: () => openWhatsApp(s.reportWhatsappNumber, text),
+          child: Text('WhatsApp ${displayPhone(s.reportWhatsappNumber)}'),
+        ),
+        FilledButton(
+          onPressed: () {
+            s.markChillerCleared(date);
+            Navigator.pop(ctx);
+          },
+          child: const Text('Cleared + Account Done / صاف + حساب مکمل'),
+        ),
+      ],
+    ),
+  );
 }
 
 Future<void> openWhatsApp(String number, [String text = '']) async {
@@ -429,7 +654,7 @@ Future<void> exportDriveBackup(BuildContext context, DairyStore s) async {
   } catch (_) {
     if (context.mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Backup export nahi ho saka')),
+        const SnackBar(content: Text('Backup export failed / بیک اپ نہیں ہوا')),
       );
     }
   }
@@ -448,9 +673,9 @@ Future<void> restoreDriveBackup(BuildContext context, DairyStore s) async {
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Backup restore karein?'),
+        title: const Text('Restore Backup? / بیک اپ بحال کریں؟'),
         content: const Text(
-          'Maujooda saara record backup file wale record se badal jayega.',
+          'Current record will be replaced by backup record. / موجودہ ریکارڈ بدل جائے گا۔',
         ),
         actions: [
           TextButton(
@@ -469,14 +694,18 @@ Future<void> restoreDriveBackup(BuildContext context, DairyStore s) async {
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(
-          restored ? 'Backup restore ho gaya' : 'Ye sahi backup file nahi hai',
+          restored
+              ? 'Backup restored / بیک اپ بحال ہو گیا'
+              : 'Invalid backup file / غلط بیک اپ فائل',
         ),
       ),
     );
   } catch (_) {
     if (context.mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Backup restore nahi ho saka')),
+        const SnackBar(
+          content: Text('Backup restore failed / بیک اپ بحال نہیں ہوا'),
+        ),
       );
     }
   }
@@ -497,20 +726,25 @@ void showSettings(BuildContext context, DairyStore s) {
             controller: numCtl,
             keyboardType: TextInputType.phone,
             decoration: const InputDecoration(
-              labelText: 'WhatsApp rabta number 1 (923...)',
+              labelText: 'WhatsApp Number 1 / واٹس ایپ نمبر 1 (923...)',
             ),
           ),
+          const SizedBox(height: 14),
           TextField(
             controller: reportNumCtl,
             keyboardType: TextInputType.phone,
             decoration: const InputDecoration(
-              labelText: 'Daily report WhatsApp number (923...)',
+              labelText:
+                  'Daily Report WhatsApp / روزانہ رپورٹ واٹس ایپ (923...)',
             ),
           ),
+          const SizedBox(height: 14),
           TextField(
             controller: rateCtl,
             keyboardType: TextInputType.number,
-            decoration: const InputDecoration(labelText: 'Default rate Rs/kg'),
+            decoration: const InputDecoration(
+              labelText: 'Default Rate Rs/kg / بنیادی ریٹ',
+            ),
           ),
           const SizedBox(height: 14),
           OutlinedButton.icon(
@@ -522,15 +756,17 @@ void showSettings(BuildContext context, DairyStore s) {
                   SnackBar(
                     content: Text(
                       ok
-                          ? 'Google Drive auto-save on ho gaya'
-                          : 'Google Drive connect nahi ho saka',
+                          ? 'Google Drive auto-save is ON / گوگل ڈرائیو آٹو سیو آن ہے'
+                          : 'Google Drive could not connect / گوگل ڈرائیو کنیکٹ نہیں ہوا',
                     ),
                   ),
                 );
               }
             },
             icon: const Icon(Icons.cloud_sync),
-            label: const Text('Google Drive auto-save on karein'),
+            label: const Text(
+              'Turn ON Google Drive Auto-save / آٹو سیو آن کریں',
+            ),
           ),
           const SizedBox(height: 8),
           OutlinedButton.icon(
@@ -539,7 +775,7 @@ void showSettings(BuildContext context, DairyStore s) {
               await exportDriveBackup(context, s);
             },
             icon: const Icon(Icons.cloud_upload),
-            label: const Text('Google Drive backup export'),
+            label: const Text('Export Google Drive Backup / بیک اپ بھیجیں'),
           ),
           const SizedBox(height: 8),
           OutlinedButton.icon(
@@ -548,7 +784,44 @@ void showSettings(BuildContext context, DairyStore s) {
               await restoreDriveBackup(context, s);
             },
             icon: const Icon(Icons.cloud_download),
-            label: const Text('Google Drive se restore'),
+            label: const Text('Restore from Google Drive / بحال کریں'),
+          ),
+          const SizedBox(height: 8),
+          OutlinedButton.icon(
+            onPressed: () async {
+              Navigator.pop(context);
+              try {
+                await VoiceService.ensureModel();
+                if (context.mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(
+                      content: Text(
+                        'Urdu voice model ready / اردو وائس ماڈل تیار ہے',
+                      ),
+                    ),
+                  );
+                }
+              } catch (_) {
+                if (context.mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(
+                      content: Text(
+                        'Voice model download failed / ماڈل ڈاؤن لوڈ نہیں ہوا',
+                      ),
+                    ),
+                  );
+                }
+              }
+            },
+            icon: const Icon(Icons.mic),
+            label: const Text(
+              'Download Urdu Voice Model (135 MB) / اردو وائس ماڈل',
+            ),
+          ),
+          const SizedBox(height: 6),
+          const Text(
+            VoiceService.attribution,
+            style: TextStyle(color: kMuted, fontSize: 11),
           ),
           const SizedBox(height: 8),
           OutlinedButton.icon(
@@ -557,7 +830,7 @@ void showSettings(BuildContext context, DairyStore s) {
               UpdateService.checkAndShow(context, manual: true);
             },
             icon: const Icon(Icons.system_update),
-            label: const Text('Check for updates'),
+            label: const Text('Check for Updates / اپڈیٹ دیکھیں'),
           ),
           const SizedBox(height: 6),
           const Text(
@@ -582,7 +855,9 @@ void showSettings(BuildContext context, DairyStore s) {
                 rate <= 0) {
               ScaffoldMessenger.of(context).showSnackBar(
                 const SnackBar(
-                  content: Text('Sahi WhatsApp number aur rate likhein'),
+                  content: Text(
+                    'Enter correct WhatsApp number and rate / درست نمبر اور ریٹ لکھیں',
+                  ),
                 ),
               );
               return;
@@ -599,40 +874,68 @@ void showSettings(BuildContext context, DairyStore s) {
   );
 }
 
-Widget statCard(String title, String value, IconData icon) => Card(
-  child: Padding(
-    padding: const EdgeInsets.all(14),
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Container(
-          padding: const EdgeInsets.all(8),
-          decoration: BoxDecoration(
-            color: kGoldSoft,
-            borderRadius: BorderRadius.circular(10),
+Widget statCard(
+  String title,
+  String value,
+  IconData icon, {
+  VoidCallback? onTap,
+}) => Card(
+  margin: EdgeInsets.zero,
+  clipBehavior: Clip.antiAlias,
+  child: InkWell(
+    onTap: onTap,
+    borderRadius: BorderRadius.circular(16),
+    child: Padding(
+      padding: const EdgeInsets.all(12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          Container(
+            padding: const EdgeInsets.all(7),
+            decoration: BoxDecoration(
+              color: kGoldSoft,
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: Icon(icon, color: kGreen, size: 19),
           ),
-          child: Icon(icon, color: kGreen, size: 20),
-        ),
-        const Spacer(),
-        Text(
-          value,
-          style: const TextStyle(
-            fontSize: 20,
-            fontWeight: FontWeight.w800,
-            color: kGreen,
+          const SizedBox(height: 8),
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: Alignment.centerLeft,
+            child: Text(
+              value,
+              maxLines: 1,
+              style: const TextStyle(
+                fontSize: 20,
+                fontWeight: FontWeight.w800,
+                color: kGreen,
+              ),
+            ),
           ),
-        ),
-        const SizedBox(height: 2),
-        Text(title, style: const TextStyle(color: kMuted, fontSize: 13)),
-      ],
+          const SizedBox(height: 2),
+          Text(
+            title,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(color: kMuted, fontSize: 13),
+          ),
+        ],
+      ),
     ),
   ),
 );
 
 class DashboardTab extends StatelessWidget {
-  const DashboardTab({super.key, required this.store, required this.date});
+  const DashboardTab({
+    super.key,
+    required this.store,
+    required this.date,
+    required this.onOpenTab,
+  });
   final DairyStore store;
   final String date;
+  final ValueChanged<int> onOpenTab;
 
   @override
   Widget build(BuildContext context) {
@@ -674,7 +977,7 @@ class DashboardTab extends StatelessWidget {
                     ),
                     const SizedBox(height: 8),
                     Text(
-                      'Cash wasool: ${fmtRs(s.totalCashReceived(date))}',
+                      'Cash Received / کیش وصول: ${fmtRs(s.totalCashReceived(date))}',
                       style: const TextStyle(
                         color: Colors.white,
                         fontWeight: FontWeight.w700,
@@ -686,50 +989,62 @@ class DashboardTab extends StatelessWidget {
             ],
           ),
         ),
-        sectionTitle('Aaj ka khulasa'),
+        sectionTitle('Today Summary / آج کا خلاصہ'),
         GridView.count(
           crossAxisCount: 2,
           shrinkWrap: true,
           physics: const NeverScrollableScrollPhysics(),
-          childAspectRatio: 1.45,
-          mainAxisSpacing: 4,
+          childAspectRatio: 1.22,
+          mainAxisSpacing: 8,
           crossAxisSpacing: 8,
           children: [
-            statCard('Farm doodh aaj', fmtKg(s.farmTotal(date)), Icons.pets),
             statCard(
-              'Chiller balance',
+              'Farm Milk Today / فارم دودھ',
+              fmtKg(s.farmTotal(date)),
+              Icons.pets,
+              onTap: () => onOpenTab(1),
+            ),
+            statCard(
+              'Chiller Balance / چلر بیلنس',
               fmtKg(s.chillerBalance(date)),
               Icons.ac_unit,
+              onTap: () => onOpenTab(1),
             ),
             statCard(
-              'Shop 1 bacha',
+              'Shop 1 Remaining / شاپ 1 بچا',
               fmtKg(s.shopRemaining(date, 1)),
               Icons.store,
+              onTap: () => onOpenTab(2),
             ),
             statCard(
-              'Shop 2 bacha',
+              'Shop 2 Remaining / شاپ 2 بچا',
               fmtKg(s.shopRemaining(date, 2)),
               Icons.storefront,
+              onTap: () => onOpenTab(2),
             ),
             statCard(
-              'Cash wasool aaj',
+              'Cash Received Today / کیش وصول',
               fmtRs(s.totalCashReceived(date)),
               Icons.payments,
+              onTap: () => onOpenTab(4),
             ),
             statCard(
-              'Khata udhaar aaj',
+              'Khata Credit Today / کھاتہ ادھار',
               fmtRs(s.khataSaleAmount(date)),
               Icons.book,
+              onTap: () => onOpenTab(3),
             ),
             statCard(
-              'Total baqaya',
+              'Total Balance Due / کل بقایا',
               fmtRs(s.totalDues(date)),
               Icons.account_balance_wallet,
+              onTap: () => onOpenTab(3),
             ),
             statCard(
-              'Dahi bachi',
+              'Yogurt Remaining / دہی بچی',
               fmtKg(s.dahiRemaining(date)),
               Icons.icecream,
+              onTap: () => onOpenTab(2),
             ),
           ],
         ),
@@ -763,7 +1078,7 @@ class DashboardTab extends StatelessWidget {
           ),
           icon: const Icon(Icons.chat),
           label: Text(
-            'WhatsApp report number ${displayPhone(s.reportWhatsappNumber)}',
+            'WhatsApp Report / رپورٹ ${displayPhone(s.reportWhatsappNumber)}',
             style: const TextStyle(fontSize: 17),
           ),
         ),
@@ -787,7 +1102,8 @@ Future<void> showEntryDialog(
   bool askSession = false,
   bool askDest = false,
   bool askMilkUsed = false,
-  String qtyLabel = 'Quantity (kg)',
+  String qtyLabel = 'Quantity (kg) / مقدار',
+  String? initialSession,
 }) async {
   final qtyCtl = TextEditingController();
   final rateCtl = TextEditingController(
@@ -800,7 +1116,7 @@ Future<void> showEntryDialog(
   final amountCtl = TextEditingController();
   final milkCtl = TextEditingController();
   final noteCtl = TextEditingController();
-  String session = 'subah';
+  String session = initialSession ?? 'subah';
   String dest = 'shop1';
   String? error;
 
@@ -819,17 +1135,29 @@ Future<void> showEntryDialog(
                 if (askSession)
                   SegmentedButton<String>(
                     segments: const [
-                      ButtonSegment(value: 'subah', label: Text('Subah')),
-                      ButtonSegment(value: 'dopahar', label: Text('Dopahar')),
-                      ButtonSegment(value: 'shaam', label: Text('Shaam')),
+                      ButtonSegment(
+                        value: 'subah',
+                        label: Text('Morning / صبح'),
+                      ),
+                      ButtonSegment(
+                        value: 'dopahar',
+                        label: Text('Afternoon / دوپہر'),
+                      ),
+                      ButtonSegment(
+                        value: 'shaam',
+                        label: Text('Evening / شام'),
+                      ),
                     ],
                     selected: {session},
                     onSelectionChanged: (v) => setSt(() => session = v.first),
                   ),
+                const SizedBox(height: 14),
                 if (askDest)
                   DropdownButtonFormField<String>(
                     initialValue: dest,
-                    decoration: const InputDecoration(labelText: 'Kahan gaya'),
+                    decoration: const InputDecoration(
+                      labelText: 'Destination / کہاں گیا',
+                    ),
                     items: const [
                       DropdownMenuItem(value: 'shop1', child: Text('Shop 1')),
                       DropdownMenuItem(value: 'shop2', child: Text('Shop 2')),
@@ -842,37 +1170,21 @@ Future<void> showEntryDialog(
                     ],
                     onChanged: (v) => setSt(() => dest = v ?? 'shop1'),
                   ),
-                if (!askAmount)
-                  TextField(
-                    controller: qtyCtl,
-                    keyboardType: const TextInputType.numberWithOptions(
-                      decimal: true,
-                    ),
-                    decoration: InputDecoration(labelText: qtyLabel),
-                    onChanged: (_) => setSt(() {}),
-                  ),
-                if (askMilkUsed)
-                  TextField(
-                    controller: milkCtl,
-                    keyboardType: const TextInputType.numberWithOptions(
-                      decimal: true,
-                    ),
-                    decoration: const InputDecoration(
-                      labelText: 'Doodh kitna laga (kg)',
-                    ),
-                  ),
+                const SizedBox(height: 14),
                 if (askRate) ...[
                   TextField(
                     controller: rateCtl,
                     keyboardType: TextInputType.number,
-                    decoration: const InputDecoration(labelText: 'Rate Rs/kg'),
+                    decoration: const InputDecoration(
+                      labelText: 'Rate Rs/kg / ریٹ',
+                    ),
                     onChanged: (_) => setSt(() {}),
                   ),
                   const SizedBox(height: 8),
                   Wrap(
                     spacing: 8,
                     children: [
-                      for (final r in [165, 170, 180, 200])
+                      for (final r in [160, 165, 170, 180, 200])
                         ChoiceChip(
                           label: Text('$r'),
                           selected: rate == r.toDouble(),
@@ -889,7 +1201,7 @@ Future<void> showEntryDialog(
                       borderRadius: BorderRadius.circular(12),
                     ),
                     child: Text(
-                      'Total: ${fmtRs(qty * rate)}',
+                      'Total Amount / کل رقم: ${fmtRs(qty * rate)}',
                       textAlign: TextAlign.center,
                       style: const TextStyle(
                         fontSize: 18,
@@ -899,17 +1211,41 @@ Future<void> showEntryDialog(
                     ),
                   ),
                 ],
+                const SizedBox(height: 14),
+                if (!askAmount)
+                  TextField(
+                    controller: qtyCtl,
+                    keyboardType: const TextInputType.numberWithOptions(
+                      decimal: true,
+                    ),
+                    decoration: InputDecoration(labelText: qtyLabel),
+                    onChanged: (_) => setSt(() {}),
+                  ),
+                if (askMilkUsed) ...[
+                  const SizedBox(height: 14),
+                  TextField(
+                    controller: milkCtl,
+                    keyboardType: const TextInputType.numberWithOptions(
+                      decimal: true,
+                    ),
+                    decoration: const InputDecoration(
+                      labelText: 'Milk Used (kg) / دودھ لگا',
+                    ),
+                  ),
+                ],
                 if (askAmount)
                   TextField(
                     controller: amountCtl,
                     keyboardType: TextInputType.number,
-                    decoration: const InputDecoration(labelText: 'Raqam Rs'),
+                    decoration: const InputDecoration(
+                      labelText: 'Amount Rs / رقم',
+                    ),
                   ),
                 const SizedBox(height: 10),
                 TextField(
                   controller: noteCtl,
                   decoration: const InputDecoration(
-                    labelText: 'Note (optional)',
+                    labelText: 'Note (Optional) / نوٹ',
                   ),
                 ),
                 if (error != null) ...[
@@ -941,8 +1277,8 @@ Future<void> showEntryDialog(
                 if (bad) {
                   setSt(
                     () => error = askAmount
-                        ? 'Sahi raqam likhein'
-                        : 'Sahi quantity${askRate ? ' aur rate' : ''} likhein',
+                        ? 'Enter correct amount / درست رقم لکھیں'
+                        : 'Enter correct quantity${askRate ? ' and rate' : ''} / درست مقدار لکھیں',
                   );
                   return;
                 }
@@ -976,7 +1312,7 @@ Future<void> showEntryDialog(
 String entryTitle(DairyStore s, DairyEntry e) {
   switch (e.type) {
     case EType.farm:
-      return 'Farm doodh (${e.session ?? ''})';
+      return 'Farm Milk / فارم دودھ (${e.session ?? ''})';
     case EType.chillerIn:
       return 'Chiller IN (${e.session ?? 'waqt nahi'})';
     case EType.chillerOut:
@@ -986,17 +1322,17 @@ String entryTitle(DairyStore s, DairyEntry e) {
     case EType.khataSale:
       return 'Khata: ${s.customerById(e.customerId)?.name ?? ''} @ ${e.rate.toStringAsFixed(0)}';
     case EType.dahiMade:
-      return 'Dahi bani (doodh ${fmtKg(e.milkUsed)})';
+      return 'Yogurt Made / دہی بنی (milk ${fmtKg(e.milkUsed)})';
     case EType.dahiSale:
       return e.shop != null
-          ? 'Shop ${e.shop} dahi sale @ ${e.rate.toStringAsFixed(0)}'
-          : 'Khata dahi: ${s.customerById(e.customerId)?.name ?? ''}';
+          ? 'Shop ${e.shop} Yogurt Sale / دہی سیل @ ${e.rate.toStringAsFixed(0)}'
+          : 'Khata Yogurt / کھاتہ دہی: ${s.customerById(e.customerId)?.name ?? ''}';
     case EType.payment:
       return 'Payment: ${s.customerById(e.customerId)?.name ?? ''}';
     case EType.wastage:
       return 'Wastage ${e.shop != null ? 'Shop ${e.shop}' : ''}';
     case EType.expense:
-      return 'Kharcha ${e.note}';
+      return 'Expense / خرچہ ${e.note}';
     default:
       return e.type;
   }
@@ -1006,7 +1342,7 @@ Widget entryList(DairyStore s, List<DairyEntry> list) {
   if (list.isEmpty) {
     return const Padding(
       padding: EdgeInsets.all(16),
-      child: Text('Aaj koi entry nahi'),
+      child: Text('No entry today / آج کوئی انٹری نہیں'),
     );
   }
   return Column(
@@ -1075,19 +1411,63 @@ class FarmTab extends StatelessWidget {
           crossAxisCount: 2,
           shrinkWrap: true,
           physics: const NeverScrollableScrollPhysics(),
-          childAspectRatio: 1.7,
+          childAspectRatio: 1.28,
+          mainAxisSpacing: 8,
+          crossAxisSpacing: 8,
           children: [
-            statCard('Farm doodh', fmtKg(s.farmTotal(date)), Icons.pets),
             statCard(
-              'Chiller balance',
+              'Farm Milk / فارم دودھ',
+              fmtKg(s.farmTotal(date)),
+              Icons.pets,
+              onTap: () => showEntryDialog(
+                context,
+                s,
+                date,
+                type: EType.farm,
+                title: 'Farm Milk / فارم دودھ',
+                askSession: true,
+              ),
+            ),
+            statCard(
+              'Chiller Balance / چلر بیلنس',
               fmtKg(s.chillerBalance(date)),
               Icons.ac_unit,
+              onTap: () => showEntryDialog(
+                context,
+                s,
+                date,
+                type: EType.chillerOut,
+                title: 'Chiller Out / چلر سے نکلا',
+                askSession: true,
+                askDest: true,
+              ),
             ),
-            statCard('Chiller IN aaj', fmtKg(s.chillerIn(date)), Icons.login),
             statCard(
-              'Chiller OUT aaj',
+              'Chiller In Today / چلر ان',
+              fmtKg(s.chillerIn(date)),
+              Icons.login,
+              onTap: () => showEntryDialog(
+                context,
+                s,
+                date,
+                type: EType.chillerIn,
+                title: 'Chiller In / چلر میں گیا',
+                askSession: true,
+              ),
+            ),
+            statCard(
+              'Chiller Out Today / چلر آؤٹ',
               fmtKg(s.chillerOut(date)),
               Icons.logout,
+              onTap: () => showEntryDialog(
+                context,
+                s,
+                date,
+                type: EType.chillerOut,
+                title: 'Chiller Out / چلر سے نکلا',
+                askSession: true,
+                askDest: true,
+              ),
             ),
           ],
         ),
@@ -1098,7 +1478,7 @@ class FarmTab extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 const Text(
-                  'Chiller teen waqt',
+                  'Chiller Three Times / چلر تین وقت',
                   style: TextStyle(
                     fontSize: 17,
                     fontWeight: FontWeight.w800,
@@ -1106,30 +1486,79 @@ class FarmTab extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(height: 8),
-                metricRow([
-                  ('IN Subah', fmtKg(s.chillerInSession(date, 'subah'))),
-                  ('IN Dopahar', fmtKg(s.chillerInSession(date, 'dopahar'))),
-                  ('IN Shaam', fmtKg(s.chillerInSession(date, 'shaam'))),
-                ]),
+                metricRow(
+                  [
+                    ('In Morning', fmtKg(s.chillerInSession(date, 'subah'))),
+                    (
+                      'In Afternoon',
+                      fmtKg(s.chillerInSession(date, 'dopahar')),
+                    ),
+                    ('In Evening', fmtKg(s.chillerInSession(date, 'shaam'))),
+                  ],
+                  onTaps: [
+                    for (final session in ['subah', 'dopahar', 'shaam'])
+                      () => showEntryDialog(
+                        context,
+                        s,
+                        date,
+                        type: EType.chillerIn,
+                        title: 'Chiller In / چلر میں گیا',
+                        askSession: true,
+                        initialSession: session,
+                      ),
+                  ],
+                ),
                 const SizedBox(height: 6),
-                metricRow([
-                  ('OUT Subah', fmtKg(s.chillerOutSession(date, 'subah'))),
-                  ('OUT Dopahar', fmtKg(s.chillerOutSession(date, 'dopahar'))),
-                  ('OUT Shaam', fmtKg(s.chillerOutSession(date, 'shaam'))),
-                ]),
+                metricRow(
+                  [
+                    ('Out Morning', fmtKg(s.chillerOutSession(date, 'subah'))),
+                    (
+                      'Out Afternoon',
+                      fmtKg(s.chillerOutSession(date, 'dopahar')),
+                    ),
+                    ('Out Evening', fmtKg(s.chillerOutSession(date, 'shaam'))),
+                  ],
+                  onTaps: [
+                    for (final session in ['subah', 'dopahar', 'shaam'])
+                      () => showEntryDialog(
+                        context,
+                        s,
+                        date,
+                        type: EType.chillerOut,
+                        title: 'Chiller Out / چلر سے نکلا',
+                        askSession: true,
+                        askDest: true,
+                        initialSession: session,
+                      ),
+                  ],
+                ),
               ],
             ),
           ),
         ),
+        if (s.chillerClearDue(date))
+          Card(
+            color: const Color(0xFFFFF3CD),
+            child: ListTile(
+              leading: const Icon(Icons.warning_amber, color: Colors.orange),
+              title: const Text(
+                'Chiller clear + account due / چلر صاف + حساب لازم',
+                style: TextStyle(fontWeight: FontWeight.w800),
+              ),
+              subtitle: const Text('3 days completed / تین دن مکمل'),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => showChillerAlert(context, s, date),
+            ),
+          ),
         bigButton(
-          'Farm doodh add',
+          'Add Farm Milk / فارم دودھ شامل کریں',
           Icons.pets,
           () => showEntryDialog(
             context,
             s,
             date,
             type: EType.farm,
-            title: 'Farm doodh',
+            title: 'Farm Milk / فارم دودھ',
             askSession: true,
           ),
         ),
@@ -1141,7 +1570,7 @@ class FarmTab extends StatelessWidget {
             s,
             date,
             type: EType.chillerIn,
-            title: 'Chiller mein gaya',
+            title: 'Chiller In / چلر میں گیا',
             askSession: true,
           ),
         ),
@@ -1153,7 +1582,7 @@ class FarmTab extends StatelessWidget {
             s,
             date,
             type: EType.chillerOut,
-            title: 'Chiller se nikla',
+            title: 'Chiller Out / چلر سے نکلا',
             askSession: true,
             askDest: true,
           ),
@@ -1204,13 +1633,13 @@ class ShopsTab extends StatelessWidget {
             ),
             const SizedBox(height: 10),
             metricRow([
-              ('Aaj aaya', fmtKg(s.shopReceived(date, shop))),
-              ('Sale', fmtKg(s.shopSoldQty(date, shop))),
-              ('Bacha', fmtKg(s.shopRemaining(date, shop))),
+              ('Received / آیا', fmtKg(s.shopReceived(date, shop))),
+              ('Sold / سیل', fmtKg(s.shopSoldQty(date, shop))),
+              ('Remaining / بچا', fmtKg(s.shopRemaining(date, shop))),
             ]),
             const SizedBox(height: 6),
             bigButton(
-              'Shop $shop doodh sale',
+              'Shop $shop Milk Sale / دودھ سیل',
               Icons.sell,
               () => showEntryDialog(
                 context,
@@ -1223,17 +1652,17 @@ class ShopsTab extends StatelessWidget {
               ),
             ),
             bigButton(
-              'Shop $shop dahi sale',
+              'Shop $shop Yogurt Sale / دہی سیل',
               Icons.icecream,
               () => showEntryDialog(
                 context,
                 s,
                 date,
                 type: EType.dahiSale,
-                title: 'Shop $shop dahi sale',
+                title: 'Shop $shop Yogurt Sale / دہی سیل',
                 shop: shop,
                 askRate: true,
-                qtyLabel: 'Dahi quantity (kg)',
+                qtyLabel: 'Yogurt Quantity (kg) / دہی مقدار',
               ),
             ),
             bigButton(
@@ -1284,7 +1713,7 @@ class ShopsTab extends StatelessWidget {
                     Icon(Icons.icecream, color: kGold),
                     SizedBox(width: 8),
                     Text(
-                      'Dahi',
+                      'Yogurt (Dahi) / دہی',
                       style: TextStyle(
                         fontSize: 20,
                         fontWeight: FontWeight.w800,
@@ -1295,33 +1724,33 @@ class ShopsTab extends StatelessWidget {
                 ),
                 const SizedBox(height: 10),
                 metricRow([
-                  ('Aaj bani', fmtKg(s.dahiMade(date))),
-                  ('Biki', fmtKg(s.dahiSoldQty(date))),
-                  ('Bachi', fmtKg(s.dahiRemaining(date))),
+                  ('Made Today / آج بنی', fmtKg(s.dahiMade(date))),
+                  ('Sold / بکی', fmtKg(s.dahiSoldQty(date))),
+                  ('Remaining / بچی', fmtKg(s.dahiRemaining(date))),
                 ]),
                 const SizedBox(height: 6),
                 bigButton(
-                  'Dahi bani add',
+                  'Add Yogurt Made / دہی بنی شامل کریں',
                   Icons.icecream,
                   () => showEntryDialog(
                     context,
                     s,
                     date,
                     type: EType.dahiMade,
-                    title: 'Dahi bani',
+                    title: 'Yogurt Made / دہی بنی',
                     askMilkUsed: true,
-                    qtyLabel: 'Dahi kitni bani (kg)',
+                    qtyLabel: 'Yogurt Made (kg) / دہی مقدار',
                   ),
                 ),
                 bigButton(
-                  'Kharcha add',
+                  'Add Expense / خرچہ شامل کریں',
                   Icons.money_off,
                   () => showEntryDialog(
                     context,
                     s,
                     date,
                     type: EType.expense,
-                    title: 'Kharcha',
+                    title: 'Expense / خرچہ',
                     askAmount: true,
                   ),
                 ),
@@ -1349,66 +1778,149 @@ class KhataTab extends StatelessWidget {
     final rateCtl = TextEditingController(
       text: store.defaultRate.toStringAsFixed(0),
     );
+    final kgCtl = TextEditingController();
     final balCtl = TextEditingController(text: '0');
+    String? error;
     showDialog(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Naya customer'),
-        content: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TextField(
-                controller: nameCtl,
-                decoration: const InputDecoration(labelText: 'Naam'),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setSt) {
+          final rate = parseNum(rateCtl.text) ?? 0;
+          final kg = parseNum(kgCtl.text) ?? 0;
+          return AlertDialog(
+            title: const Text('New Customer / نیا کسٹمر'),
+            content: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  TextField(
+                    controller: nameCtl,
+                    decoration: const InputDecoration(labelText: 'Name / نام'),
+                  ),
+                  const SizedBox(height: 14),
+                  TextField(
+                    controller: phoneCtl,
+                    keyboardType: TextInputType.phone,
+                    decoration: const InputDecoration(
+                      labelText: 'WhatsApp Number / واٹس ایپ نمبر',
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                  TextField(
+                    controller: rateCtl,
+                    keyboardType: TextInputType.number,
+                    decoration: const InputDecoration(
+                      labelText: 'Rate Rs/kg / ریٹ',
+                    ),
+                    onChanged: (_) => setSt(() {}),
+                  ),
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 8,
+                    children: [
+                      for (final r in [160, 165, 170, 180])
+                        ChoiceChip(
+                          label: Text('$r'),
+                          selected: rate == r.toDouble(),
+                          onSelected: (_) => setSt(() => rateCtl.text = '$r'),
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 14),
+                  TextField(
+                    controller: kgCtl,
+                    keyboardType: const TextInputType.numberWithOptions(
+                      decimal: true,
+                    ),
+                    decoration: const InputDecoration(
+                      labelText: 'Milk Quantity (kg) / دودھ مقدار',
+                    ),
+                    onChanged: (_) => setSt(() {}),
+                  ),
+                  const SizedBox(height: 10),
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.symmetric(vertical: 10),
+                    decoration: BoxDecoration(
+                      color: kGoldSoft,
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: Text(
+                      'Total Amount / کل رقم: ${fmtRs(kg * rate)}',
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(
+                        fontSize: 17,
+                        fontWeight: FontWeight.w800,
+                        color: kGreen,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                  TextField(
+                    controller: balCtl,
+                    keyboardType: TextInputType.number,
+                    decoration: const InputDecoration(
+                      labelText: 'Previous Balance Rs / پچھلا بقایا',
+                    ),
+                  ),
+                  if (error != null) ...[
+                    const SizedBox(height: 10),
+                    Text(
+                      error!,
+                      style: const TextStyle(
+                        color: Colors.red,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ],
+                ],
               ),
-              TextField(
-                controller: phoneCtl,
-                keyboardType: TextInputType.phone,
-                decoration: const InputDecoration(
-                  labelText: 'Mobile / WhatsApp',
-                ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(ctx),
+                child: const Text('Cancel / منسوخ'),
               ),
-              TextField(
-                controller: rateCtl,
-                keyboardType: TextInputType.number,
-                decoration: const InputDecoration(labelText: 'Rate Rs/kg'),
-              ),
-              TextField(
-                controller: balCtl,
-                keyboardType: TextInputType.number,
-                decoration: const InputDecoration(
-                  labelText: 'Pichla baqaya Rs',
-                ),
+              FilledButton(
+                onPressed: () {
+                  final r = parseNum(rateCtl.text);
+                  final q = parseNum(kgCtl.text) ?? 0;
+                  if (nameCtl.text.trim().isEmpty ||
+                      r == null ||
+                      r <= 0 ||
+                      q < 0) {
+                    setSt(
+                      () => error = 'Enter name and correct rate / نام اور درست ریٹ لکھیں',
+                    );
+                    return;
+                  }
+                  final customer = Customer(
+                    id: newId(),
+                    name: nameCtl.text.trim(),
+                    phone: phoneCtl.text.trim(),
+                    rate: r,
+                    openingBalance: parseNum(balCtl.text) ?? 0,
+                  );
+                  store.addCustomer(customer);
+                  if (q > 0) {
+                    store.addEntry(
+                      DairyEntry(
+                        id: newId(),
+                        date: date,
+                        type: EType.khataSale,
+                        qty: q,
+                        rate: r,
+                        customerId: customer.id,
+                      ),
+                    );
+                  }
+                  Navigator.pop(ctx);
+                },
+                child: const Text('Add / شامل کریں'),
               ),
             ],
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () {
-              final rate = parseNum(rateCtl.text);
-              if (nameCtl.text.trim().isEmpty || rate == null || rate <= 0) {
-                return;
-              }
-              store.addCustomer(
-                Customer(
-                  id: newId(),
-                  name: nameCtl.text.trim(),
-                  phone: phoneCtl.text.trim(),
-                  rate: rate,
-                  openingBalance: parseNum(balCtl.text) ?? 0,
-                ),
-              );
-              Navigator.pop(ctx);
-            },
-            child: const Text('Add'),
-          ),
-        ],
+          );
+        },
       ),
     );
   }
@@ -1446,13 +1958,15 @@ class KhataTab extends StatelessWidget {
           ),
         ),
         bigButton(
-          'Naya customer add',
+          'Add New Customer / نیا کسٹمر شامل کریں',
           Icons.person_add,
           () => addCustomer(context),
         ),
         const SizedBox(height: 8),
         if (s.customers.isEmpty)
-          const Text('Abhi koi customer nahi. Naya customer add karein.'),
+          const Text(
+            'No customer yet. Add a new customer. / ابھی کوئی کسٹمر نہیں۔',
+          ),
         for (final c in s.customers)
           Card(
             child: ListTile(
@@ -1470,13 +1984,33 @@ class KhataTab extends StatelessWidget {
                 c.name,
                 style: const TextStyle(fontWeight: FontWeight.w700),
               ),
-              subtitle: Text('Rate ${c.rate.toStringAsFixed(0)} • ${c.phone}'),
-              trailing: Text(
-                fmtRs(s.customerBalance(c.id, date)),
-                style: const TextStyle(
-                  fontSize: 16,
-                  fontWeight: FontWeight.bold,
-                ),
+              subtitle: Text(
+                'Rate / ریٹ ${c.rate.toStringAsFixed(0)} • ${c.phone}\n'
+                'Total Milk / کل دودھ: ${fmtKg(s.customerTotalMilk(c.id, date))} • '
+                '${fmtRs(s.customerTotalAmount(c.id, date))}\n'
+                'Paid / وصول: ${fmtRs(s.customerTotalPaid(c.id, date))}',
+              ),
+              isThreeLine: true,
+              trailing: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  Text(
+                    fmtKg(s.customerTotalMilk(c.id, date)),
+                    style: const TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w800,
+                      color: kGreen,
+                    ),
+                  ),
+                  Text(
+                    fmtRs(s.customerBalance(c.id, date)),
+                    style: const TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                ],
               ),
               onTap: () => Navigator.push(
                 context,
@@ -1517,43 +2051,75 @@ class CustomerPage extends StatelessWidget {
           body: ListView(
             padding: const EdgeInsets.all(12),
             children: [
-              Text(
-                'Baqaya: ${fmtRs(s.customerBalance(customer.id, date))}',
-                style: const TextStyle(
-                  fontSize: 22,
-                  fontWeight: FontWeight.bold,
+              Card(
+                child: Padding(
+                  padding: const EdgeInsets.all(14),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Total Milk / کل دودھ: '
+                        '${fmtKg(s.customerTotalMilk(customer.id, date))}',
+                        style: const TextStyle(
+                          fontSize: 19,
+                          fontWeight: FontWeight.w800,
+                          color: kGreen,
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        'Rate / ریٹ: Rs ${customer.rate.toStringAsFixed(0)}/kg',
+                      ),
+                      Text(
+                        'Total Amount / کل رقم: '
+                        '${fmtRs(s.customerTotalAmount(customer.id, date))}',
+                      ),
+                      Text(
+                        'Paid / وصول: '
+                        '${fmtRs(s.customerTotalPaid(customer.id, date))}',
+                      ),
+                      Text(
+                        'Balance Due / بقایا: '
+                        '${fmtRs(s.customerBalance(customer.id, date))}',
+                        style: const TextStyle(
+                          fontSize: 18,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
               ),
               bigButton(
-                'Doodh diya (khata)',
+                'Give Milk (Khata) / دودھ دیا',
                 Icons.local_drink,
                 () => showEntryDialog(
                   context,
                   s,
                   date,
                   type: EType.khataSale,
-                  title: '${customer.name} ko doodh',
+                  title: 'Milk for ${customer.name} / دودھ',
                   customerId: customer.id,
                   askRate: true,
                   askSession: true,
                 ),
               ),
               bigButton(
-                'Dahi di (khata)',
+                'Give Yogurt (Khata) / دہی دی',
                 Icons.icecream,
                 () => showEntryDialog(
                   context,
                   s,
                   date,
                   type: EType.dahiSale,
-                  title: '${customer.name} ko dahi',
+                  title: 'Yogurt for ${customer.name} / دہی',
                   customerId: customer.id,
                   askRate: true,
-                  qtyLabel: 'Dahi quantity (kg)',
+                  qtyLabel: 'Yogurt Quantity (kg) / دہی مقدار',
                 ),
               ),
               bigButton(
-                'Payment wasool',
+                'Receive Payment / ادائیگی وصول',
                 Icons.payments,
                 () => showEntryDialog(
                   context,
@@ -1566,12 +2132,12 @@ class CustomerPage extends StatelessWidget {
                 ),
               ),
               if (customer.phone.isNotEmpty)
-                bigButton('WhatsApp bill bhejein', Icons.chat, () {
+                bigButton('Send WhatsApp Bill / واٹس ایپ بل بھیجیں', Icons.chat, () {
                   final bill =
                       'Mughal Dairy Milk\n'
                       'Customer: ${customer.name}\n'
                       'Date: $date\n'
-                      'Baqaya: ${fmtRs(s.customerBalance(customer.id, date))}';
+                      'Total Milk / کل دودھ: ${fmtKg(s.customerTotalMilk(customer.id, date))}\nBalance Due / بقایا: ${fmtRs(s.customerBalance(customer.id, date))}';
                   openWhatsApp(customer.phone, bill);
                 }),
               const SizedBox(height: 8),
@@ -1636,7 +2202,9 @@ class _ReportTabState extends State<ReportTab> {
   void jpgError() {
     if (mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('JPG nahi ban saka, text report bhejein')),
+        const SnackBar(
+          content: Text('JPG failed, send text report / JPG نہیں بنا'),
+        ),
       );
     }
   }
@@ -1717,28 +2285,34 @@ class _ReportTabState extends State<ReportTab> {
         ),
         const SizedBox(height: 12),
         bigButton(
-          'Daily report text WhatsApp '
-          '${displayPhone(widget.store.reportWhatsappNumber)} par bhejein',
+          'Send Daily Report Text WhatsApp / روزانہ رپورٹ '
+          '${displayPhone(widget.store.reportWhatsappNumber)} par bhejein / بھیجیں',
           Icons.chat,
           () => openWhatsApp(widget.store.reportWhatsappNumber, text),
         ),
         bigButton(
-          'Daily report JPG WhatsApp '
-          '${displayPhone(widget.store.reportWhatsappNumber)} par bhejein',
+          'Send Daily Report JPG WhatsApp / روزانہ رپورٹ '
+          '${displayPhone(widget.store.reportWhatsappNumber)} par bhejein / بھیجیں',
           Icons.image,
           () => sendJpgWhatsApp(),
         ),
-        bigButton('Report JPG share karein', Icons.share, () => shareJpg()),
         bigButton(
-          'Report text share karein',
+          'Share Report JPG / رپورٹ شیئر کریں',
+          Icons.share,
+          () => shareJpg(),
+        ),
+        bigButton(
+          'Share Report Text / رپورٹ شیئر کریں',
           Icons.share,
           () => SharePlus.instance.share(ShareParams(text: text)),
         ),
-        bigButton('Report copy karein', Icons.copy, () async {
+        bigButton('Copy Report / رپورٹ کاپی کریں', Icons.copy, () async {
           await Clipboard.setData(ClipboardData(text: text));
           if (context.mounted) {
             ScaffoldMessenger.of(context).showSnackBar(
-              const SnackBar(content: Text('Report copy ho gayi')),
+              const SnackBar(
+                content: Text('Report copied / رپورٹ کاپی ہو گئی'),
+              ),
             );
           }
         }),

@@ -121,6 +121,7 @@ class DairyStore extends ChangeNotifier {
   String reportWhatsappNumber =
       '923085270907'; // rozana daily report isi number par jati hai
   double defaultRate = 180;
+  String? lastChillerClearDate;
   bool loaded = false;
 
   Future<void> load() async {
@@ -146,6 +147,7 @@ class DairyStore extends ChangeNotifier {
         }
         final rate = (j['defaultRate'] as num? ?? 180).toDouble();
         if (rate > 0) defaultRate = rate;
+        lastChillerClearDate = j['lastChillerClearDate'] as String?;
       }
     } catch (_) {
       // Kharab purana data app ko band na kare; khaali state se khule.
@@ -166,6 +168,7 @@ class DairyStore extends ChangeNotifier {
       'whatsappNumber': whatsappNumber,
       'reportWhatsappNumber': reportWhatsappNumber,
       'defaultRate': defaultRate,
+      'lastChillerClearDate': lastChillerClearDate,
     });
     // Writes queue mein: tez entries par purana snapshot naye ko na kaate.
     _saveChain = _saveChain
@@ -343,6 +346,7 @@ class DairyStore extends ChangeNotifier {
     'whatsappNumber': whatsappNumber,
     'reportWhatsappNumber': reportWhatsappNumber,
     'defaultRate': defaultRate,
+    'lastChillerClearDate': lastChillerClearDate,
   });
 
   /// Drive se chuni backup file restore kare; ghalat file par data na badle.
@@ -369,6 +373,7 @@ class DairyStore extends ChangeNotifier {
       }
       final rate = (j['defaultRate'] as num? ?? 0).toDouble();
       if (rate > 0) defaultRate = rate;
+      lastChillerClearDate = j['lastChillerClearDate'] as String?;
       _save();
       return true;
     } catch (_) {
@@ -388,6 +393,90 @@ class DairyStore extends ChangeNotifier {
       }
     }
     return bal;
+  }
+
+  double customerTotalMilk(String customerId, String upToDate) => _sum(
+    upTo(upToDate)
+        .where((e) => e.customerId == customerId && e.type == EType.khataSale),
+    (e) => e.qty,
+  );
+  double customerTotalAmount(String customerId, String upToDate) => _sum(
+    upTo(upToDate).where(
+      (e) =>
+          e.customerId == customerId &&
+          (e.type == EType.khataSale || e.type == EType.dahiSale),
+    ),
+    (e) => e.total,
+  );
+  double customerTotalPaid(String customerId, String upToDate) => _sum(
+    upTo(upToDate)
+        .where((e) => e.customerId == customerId && e.type == EType.payment),
+    (e) => e.total,
+  );
+
+  List<DairyEntry> inRange(String from, String to) => entries
+      .where((e) => e.date.compareTo(from) >= 0 && e.date.compareTo(to) <= 0)
+      .toList();
+  double rangeQty(String from, String to, String type) =>
+      _sum(inRange(from, to).where((e) => e.type == type), (e) => e.qty);
+  double rangeSaleAmount(String from, String to) => _sum(
+    inRange(from, to).where(
+      (e) =>
+          e.type == EType.shopSale ||
+          e.type == EType.khataSale ||
+          e.type == EType.dahiSale,
+    ),
+    (e) => e.total,
+  );
+  double rangeUdhaar(String from, String to) {
+    final khata = _sum(
+      inRange(from, to).where(
+        (e) =>
+            e.type == EType.khataSale ||
+            (e.type == EType.dahiSale && e.customerId != null),
+      ),
+      (e) => e.total,
+    );
+    final paid = _sum(
+      inRange(from, to).where((e) => e.type == EType.payment),
+      (e) => e.total,
+    );
+    return khata - paid;
+  }
+
+  /// Har 3 din baad chiller clear + hisab lazmi.
+  bool chillerClearDue(String today) {
+    final last = lastChillerClearDate;
+    if (last == null) return false;
+    final a = DateTime.tryParse(last);
+    final b = DateTime.tryParse(today);
+    if (a == null || b == null) return false;
+    return b.difference(DateTime(a.year, a.month, a.day)).inDays >= 3;
+  }
+
+  String chillerPeriodStart(String today) {
+    final last = DateTime.tryParse(lastChillerClearDate ?? '');
+    final end = DateTime.tryParse(today) ?? DateTime.now();
+    final start = last == null
+        ? end.subtract(const Duration(days: 2))
+        : DateTime(
+            last.year,
+            last.month,
+            last.day,
+          ).add(const Duration(days: 1));
+    return dateKey(start.isAfter(end) ? end : start);
+  }
+
+  void markChillerCleared(String today) {
+    lastChillerClearDate = today;
+    _save();
+  }
+
+  void ensureChillerCycleStart(String today) {
+    if (lastChillerClearDate == null) {
+      lastChillerClearDate = today;
+      _save();
+    }
   }
 
   double totalDues(String d) =>
