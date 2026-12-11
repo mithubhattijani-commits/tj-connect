@@ -11,6 +11,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import 'report.dart';
 import 'store.dart';
+import 'update.dart';
 
 // Logo colors: gehra sabz + sunehra. Saaf safed cards, gehra readable text
 // (Magic Box / Newspaper ki tarah professional light UI, cartoonish nahi).
@@ -314,6 +315,14 @@ class _HomeShellState extends State<HomeShell> {
   String get d => dateKey(date);
   DairyStore get s => widget.store;
 
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) UpdateService.checkAndShow(context);
+    });
+  }
+
   Future<void> pickDate() async {
     final picked = await showDatePicker(
       context: context,
@@ -404,6 +413,20 @@ void showSettings(BuildContext context, DairyStore s) {
             controller: rateCtl,
             keyboardType: TextInputType.number,
             decoration: const InputDecoration(labelText: 'Default rate Rs/kg'),
+          ),
+          const SizedBox(height: 14),
+          OutlinedButton.icon(
+            onPressed: () {
+              Navigator.pop(context);
+              UpdateService.checkAndShow(context, manual: true);
+            },
+            icon: const Icon(Icons.system_update),
+            label: const Text('Check for updates'),
+          ),
+          const SizedBox(height: 6),
+          const Text(
+            'Version $kAppVersionName',
+            style: TextStyle(color: kMuted, fontSize: 12),
           ),
         ],
       ),
