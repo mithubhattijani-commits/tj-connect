@@ -43,7 +43,7 @@ class DairyEntry {
   final int? shop; // 1 or 2
   final String? customerId;
   final String? dest;
-  final String? session; // subah / shaam
+  final String? session; // subah / dopahar / shaam
   final double milkUsed;
   final String note;
 
@@ -237,6 +237,14 @@ class DairyStore extends ChangeNotifier {
       _sum(onDate(d).where((e) => e.type == EType.chillerIn), (e) => e.qty);
   double chillerOut(String d) =>
       _sum(onDate(d).where((e) => e.type == EType.chillerOut), (e) => e.qty);
+  double chillerInSession(String d, String session) => _sum(
+    onDate(d).where((e) => e.type == EType.chillerIn && e.session == session),
+    (e) => e.qty,
+  );
+  double chillerOutSession(String d, String session) => _sum(
+    onDate(d).where((e) => e.type == EType.chillerOut && e.session == session),
+    (e) => e.qty,
+  );
   double chillerBalance(String d) =>
       _sum(upTo(d).where((e) => e.type == EType.chillerIn), (e) => e.qty) -
       _sum(upTo(d).where((e) => e.type == EType.chillerOut), (e) => e.qty);
@@ -324,6 +332,49 @@ class DairyStore extends ChangeNotifier {
       _sum(onDate(d).where((e) => e.type == EType.expense), (e) => e.total);
   double wastageQty(String d) =>
       _sum(onDate(d).where((e) => e.type == EType.wastage), (e) => e.qty);
+
+  /// Saara record Google Drive par save karne ke liye backup JSON.
+  String exportBackupJson() => const JsonEncoder.withIndent('  ').convert({
+    'app': 'Mughal Dairy Milk',
+    'backupVersion': 1,
+    'exportedAt': DateTime.now().toIso8601String(),
+    'entries': entries.map((e) => e.toJson()).toList(),
+    'customers': customers.map((c) => c.toJson()).toList(),
+    'whatsappNumber': whatsappNumber,
+    'reportWhatsappNumber': reportWhatsappNumber,
+    'defaultRate': defaultRate,
+  });
+
+  /// Drive se chuni backup file restore kare; ghalat file par data na badle.
+  bool importBackupJson(String raw) {
+    try {
+      final j = jsonDecode(raw);
+      if (j is! Map<String, dynamic> || j['entries'] is! List) return false;
+      final newEntries = (j['entries'] as List)
+          .map((e) => DairyEntry.fromJson(e as Map<String, dynamic>))
+          .toList();
+      final newCustomers = (j['customers'] as List? ?? [])
+          .map((e) => Customer.fromJson(e as Map<String, dynamic>))
+          .toList();
+      entries = newEntries;
+      customers = newCustomers;
+      final wa = j['whatsappNumber'] as String?;
+      if (wa != null && wa.replaceAll(RegExp(r'[^0-9]'), '').length >= 10) {
+        whatsappNumber = wa;
+      }
+      final reportWa = j['reportWhatsappNumber'] as String?;
+      if (reportWa != null &&
+          reportWa.replaceAll(RegExp(r'[^0-9]'), '').length >= 10) {
+        reportWhatsappNumber = reportWa;
+      }
+      final rate = (j['defaultRate'] as num? ?? 0).toDouble();
+      if (rate > 0) defaultRate = rate;
+      _save();
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
 
   /// Customer ka total baqaya (opening + khata sale - payments), date tak.
   double customerBalance(String customerId, String upToDate) {

@@ -19,6 +19,16 @@ String buildDailyReport(DairyStore store, String date) {
   b.writeln('Chiller mein aaya: ${_kg(store.chillerIn(date))}');
   b.writeln('Chiller se gaya: ${_kg(store.chillerOut(date))}');
   b.writeln('Chiller balance: ${_kg(store.chillerBalance(date))}');
+  b.writeln(
+    'Chiller IN: Subah ${_kg(store.chillerInSession(date, 'subah'))}, '
+    'Dopahar ${_kg(store.chillerInSession(date, 'dopahar'))}, '
+    'Shaam ${_kg(store.chillerInSession(date, 'shaam'))}',
+  );
+  b.writeln(
+    'Chiller OUT: Subah ${_kg(store.chillerOutSession(date, 'subah'))}, '
+    'Dopahar ${_kg(store.chillerOutSession(date, 'dopahar'))}, '
+    'Shaam ${_kg(store.chillerOutSession(date, 'shaam'))}',
+  );
   double outTo(String dest) => store
       .onDate(date)
       .where((e) => e.type == EType.chillerOut && e.dest == dest)

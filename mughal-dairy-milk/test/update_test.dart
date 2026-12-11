@@ -4,8 +4,8 @@ import 'package:mughal_dairy_milk/update.dart';
 void main() {
   test('manifest parse + newer version', () {
     final info = UpdateInfo.fromJson({
-      'versionCode': 2,
-      'versionName': '1.0.1',
+      'versionCode': kAppVersionCode + 1,
+      'versionName': 'next',
       'url': 'https://example.com/app.apk',
       'notes': 'Naya version',
     });

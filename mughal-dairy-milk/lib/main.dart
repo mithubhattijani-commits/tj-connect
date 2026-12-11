@@ -4,11 +4,13 @@ import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
+import 'package:file_picker/file_picker.dart';
 import 'package:image/image.dart' as img;
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import 'drive_sync.dart';
 import 'report.dart';
 import 'store.dart';
 import 'update.dart';
@@ -327,9 +329,19 @@ class _HomeShellState extends State<HomeShell> {
   @override
   void initState() {
     super.initState();
+    s.addListener(_driveAutoSave);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) UpdateService.checkAndShow(context);
+      DriveSync.schedule(s);
     });
+  }
+
+  void _driveAutoSave() => DriveSync.schedule(s);
+
+  @override
+  void dispose() {
+    s.removeListener(_driveAutoSave);
+    super.dispose();
   }
 
   Future<void> pickDate() async {
@@ -401,6 +413,75 @@ Future<void> openWhatsApp(String number, [String text = '']) async {
   }
 }
 
+Future<void> exportDriveBackup(BuildContext context, DairyStore s) async {
+  try {
+    final dir = await getTemporaryDirectory();
+    final stamp = dateKey(DateTime.now());
+    final file = File('${dir.path}/mughal-dairy-backup-$stamp.json');
+    await file.writeAsString(s.exportBackupJson());
+    await SharePlus.instance.share(
+      ShareParams(
+        files: [XFile(file.path, mimeType: 'application/json')],
+        subject: 'Mughal Dairy Milk backup $stamp',
+        text: 'Google Drive mein save karein: Mughal Dairy Milk saara record backup',
+      ),
+    );
+  } catch (_) {
+    if (context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Backup export nahi ho saka')),
+      );
+    }
+  }
+}
+
+Future<void> restoreDriveBackup(BuildContext context, DairyStore s) async {
+  try {
+    final file = await FilePicker.pickFile(
+      type: FileType.custom,
+      allowedExtensions: ['json'],
+    );
+    if (file == null) return;
+    if (file.path == null) return;
+    final raw = await File(file.path!).readAsString();
+    if (!context.mounted) return;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Backup restore karein?'),
+        content: const Text(
+          'Maujooda saara record backup file wale record se badal jayega.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Restore'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !context.mounted) return;
+    final restored = s.importBackupJson(raw);
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          restored ? 'Backup restore ho gaya' : 'Ye sahi backup file nahi hai',
+        ),
+      ),
+    );
+  } catch (_) {
+    if (context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Backup restore nahi ho saka')),
+      );
+    }
+  }
+}
+
 void showSettings(BuildContext context, DairyStore s) {
   final numCtl = TextEditingController(text: s.whatsappNumber);
   final reportNumCtl = TextEditingController(text: s.reportWhatsappNumber);
@@ -432,6 +513,44 @@ void showSettings(BuildContext context, DairyStore s) {
             decoration: const InputDecoration(labelText: 'Default rate Rs/kg'),
           ),
           const SizedBox(height: 14),
+          OutlinedButton.icon(
+            onPressed: () async {
+              Navigator.pop(context);
+              final ok = await DriveSync.connectAndSync(s);
+              if (context.mounted) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  SnackBar(
+                    content: Text(
+                      ok
+                          ? 'Google Drive auto-save on ho gaya'
+                          : 'Google Drive connect nahi ho saka',
+                    ),
+                  ),
+                );
+              }
+            },
+            icon: const Icon(Icons.cloud_sync),
+            label: const Text('Google Drive auto-save on karein'),
+          ),
+          const SizedBox(height: 8),
+          OutlinedButton.icon(
+            onPressed: () async {
+              Navigator.pop(context);
+              await exportDriveBackup(context, s);
+            },
+            icon: const Icon(Icons.cloud_upload),
+            label: const Text('Google Drive backup export'),
+          ),
+          const SizedBox(height: 8),
+          OutlinedButton.icon(
+            onPressed: () async {
+              Navigator.pop(context);
+              await restoreDriveBackup(context, s);
+            },
+            icon: const Icon(Icons.cloud_download),
+            label: const Text('Google Drive se restore'),
+          ),
+          const SizedBox(height: 8),
           OutlinedButton.icon(
             onPressed: () {
               Navigator.pop(context);
@@ -701,6 +820,7 @@ Future<void> showEntryDialog(
                   SegmentedButton<String>(
                     segments: const [
                       ButtonSegment(value: 'subah', label: Text('Subah')),
+                      ButtonSegment(value: 'dopahar', label: Text('Dopahar')),
                       ButtonSegment(value: 'shaam', label: Text('Shaam')),
                     ],
                     selected: {session},
@@ -858,9 +978,9 @@ String entryTitle(DairyStore s, DairyEntry e) {
     case EType.farm:
       return 'Farm doodh (${e.session ?? ''})';
     case EType.chillerIn:
-      return 'Chiller IN';
+      return 'Chiller IN (${e.session ?? 'waqt nahi'})';
     case EType.chillerOut:
-      return 'Chiller OUT → ${e.dest}';
+      return 'Chiller OUT (${e.session ?? 'waqt nahi'}) → ${e.dest}';
     case EType.shopSale:
       return 'Shop ${e.shop} sale @ ${e.rate.toStringAsFixed(0)}';
     case EType.khataSale:
@@ -971,6 +1091,36 @@ class FarmTab extends StatelessWidget {
             ),
           ],
         ),
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(12),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'Chiller teen waqt',
+                  style: TextStyle(
+                    fontSize: 17,
+                    fontWeight: FontWeight.w800,
+                    color: kGreen,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                metricRow([
+                  ('IN Subah', fmtKg(s.chillerInSession(date, 'subah'))),
+                  ('IN Dopahar', fmtKg(s.chillerInSession(date, 'dopahar'))),
+                  ('IN Shaam', fmtKg(s.chillerInSession(date, 'shaam'))),
+                ]),
+                const SizedBox(height: 6),
+                metricRow([
+                  ('OUT Subah', fmtKg(s.chillerOutSession(date, 'subah'))),
+                  ('OUT Dopahar', fmtKg(s.chillerOutSession(date, 'dopahar'))),
+                  ('OUT Shaam', fmtKg(s.chillerOutSession(date, 'shaam'))),
+                ]),
+              ],
+            ),
+          ),
+        ),
         bigButton(
           'Farm doodh add',
           Icons.pets,
@@ -992,6 +1142,7 @@ class FarmTab extends StatelessWidget {
             date,
             type: EType.chillerIn,
             title: 'Chiller mein gaya',
+            askSession: true,
           ),
         ),
         bigButton(
@@ -1003,6 +1154,7 @@ class FarmTab extends StatelessWidget {
             date,
             type: EType.chillerOut,
             title: 'Chiller se nikla',
+            askSession: true,
             askDest: true,
           ),
         ),
