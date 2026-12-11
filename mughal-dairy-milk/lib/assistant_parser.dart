@@ -28,6 +28,8 @@ enum AssistantIntent {
   dahiSale,
   payment,
   expense,
+  wandaIn,
+  wandaOut,
   report,
   unknown,
 }
@@ -204,6 +206,8 @@ class AssistantCommand {
     AssistantIntent.dahiSale => 'dahiSale',
     AssistantIntent.payment => 'payment',
     AssistantIntent.expense => 'expense',
+    AssistantIntent.wandaIn => 'wandaIn',
+    AssistantIntent.wandaOut => 'wandaOut',
     AssistantIntent.report || AssistantIntent.unknown => null,
   };
 
@@ -296,6 +300,8 @@ class AssistantCommand {
     AssistantIntent.dahiSale => 'Dahi sale',
     AssistantIntent.payment => 'Payment wasool',
     AssistantIntent.expense => 'Kharcha',
+    AssistantIntent.wandaIn => 'Wanda khareeda',
+    AssistantIntent.wandaOut => 'Wanda istemal',
     AssistantIntent.report => 'Report',
     AssistantIntent.unknown => 'Samajh nahi aaya',
   };
@@ -435,6 +441,9 @@ class AssistantParser {
       'jama',
     });
     final isKhataWord = hasAny({'khata', 'udhaar', 'gahak', 'customer'});
+    final isWanda = has('wanda');
+    final wandaBuyVerb = hasAny({'liya', 'khareeda', 'khareedi', 'mangwaya', 'aaya'});
+    final wandaUseVerb = hasAny({'khilaya', 'khilayi', 'dala', 'dali', 'istemal'});
 
     // --- intent ---
     var intent = AssistantIntent.unknown;
@@ -445,6 +454,10 @@ class AssistantParser {
       intent = AssistantIntent.report;
     } else if (isExpenseWord) {
       intent = AssistantIntent.expense;
+    } else if (isWanda && wandaUseVerb && !wandaBuyVerb) {
+      intent = AssistantIntent.wandaOut;
+    } else if (isWanda) {
+      intent = AssistantIntent.wandaIn;
     } else if (!saleVerb &&
         (hasAny({'wasool', 'adaigi', 'payment'}) ||
             (moneyWord && paymentVerb) ||
@@ -474,6 +487,12 @@ class AssistantParser {
         !saleVerb) {
       // "Jaani shop 1 subah 20 kilo doodh aaya" = shop received (chiller out)
       intent = AssistantIntent.chillerOut;
+    } else if (customer != null &&
+        hasAny({'kilo', 'doodh', 'diya', 'di', 'gaya', 'bheja'}) &&
+        !hasAny({'par', 'se'}) || (customer != null && isKhataWord)) {
+      // Naam wala customer ho to khata hai, shop sale nahi:
+      // "Ahmed ko 5 kilo diya" shop par khade ho kar bhi khata hai.
+      intent = AssistantIntent.khataSale;
     } else if (shop != null && (saleVerb || has('kilo') || has('doodh'))) {
       intent = AssistantIntent.shopSale;
     } else if (isFarm) {
@@ -532,7 +551,9 @@ class AssistantParser {
       AssistantIntent.shopSale ||
       AssistantIntent.khataSale ||
       AssistantIntent.dahiMade ||
-      AssistantIntent.dahiSale => true,
+      AssistantIntent.dahiSale ||
+      AssistantIntent.wandaIn ||
+      AssistantIntent.wandaOut => true,
       _ => false,
     };
 
@@ -653,6 +674,24 @@ class AssistantParser {
           .join(' ');
     }
 
+    // Chiller/shop-received mein waqt na bola ho to abhi ka waqt
+    // khud laga do (confirmation mein dikhega), entry roko mat.
+    if (session == null &&
+        (intent == AssistantIntent.chillerIn ||
+            intent == AssistantIntent.chillerOut)) {
+      final h = DateTime.now().hour;
+      session = h < 12
+          ? AssistantSession.subah
+          : (h < 17 ? AssistantSession.dopahar : AssistantSession.shaam);
+      warnings.add('Waqt nahi bola, abhi ka waqt (${session.label}) lagaya hai');
+    }
+    if (has('kal')) {
+      warnings.add('Kal ka matlab guzishta kal samjha hai');
+    }
+    if (qty != null && qty > 2000) {
+      warnings.add('Miqdar ${qty.toInt()} kg bohat zyada lagti hai, check karein');
+    }
+
     // --- missing fields ---
     switch (intent) {
       case AssistantIntent.farmMilk:
@@ -660,7 +699,6 @@ class AssistantParser {
       case AssistantIntent.chillerIn:
       case AssistantIntent.chillerOut:
         if (qty == null) missing.add('qty');
-        if (session == null) missing.add('session');
       case AssistantIntent.shopSale:
         if (shop == null) missing.add('shop');
         if (qty == null) missing.add('qty');
@@ -682,6 +720,9 @@ class AssistantParser {
         if (amount == null) missing.add('amount');
       case AssistantIntent.expense:
         if (amount == null) missing.add('amount');
+      case AssistantIntent.wandaIn:
+      case AssistantIntent.wandaOut:
+        if (qty == null) missing.add('qty');
       case AssistantIntent.report:
         if (reportDays == null) missing.add('days');
       case AssistantIntent.unknown:
@@ -868,6 +909,10 @@ class AssistantParser {
     'wanda': 'wanda',
     'bijli': 'bijli',
     'diesel': 'diesel',
+    'khilaya': 'khilaya', 'khareeda': 'khareeda', 'liya': 'liya',
+    'mangwaya': 'mangwaya', 'istemal': 'istemal',
+    'saadhe': 'saadhe', 'sarhe': 'saadhe', 'paune': 'paune',
+    'sawa': 'sawa', 'gaya': 'gaya',
   };
 
   static const _urduWords = <String, String>{
@@ -928,6 +973,14 @@ class AssistantParser {
     'چھیانوے': 'chhiyaanve', 'ستانوے': 'sattaanve', 'اٹھانوے': 'athaanve',
     'ننانوے': 'ninyaanve', 'سو': 'sau', 'ہزار': 'hazaar', 'لاکھ': 'lakh',
     'ڈیڑھ': 'dedh', 'ڈھائی': 'dhai', 'آدھا': 'aadha', 'آدھی': 'aadha',
+    'ون': 'one', 'ٹو': 'two', 'تھری': 'three', 'فور': 'four',
+    'فائیو': 'five', 'سکس': 'six', 'سیون': 'seven', 'ایٹ': 'eight',
+    'نائن': 'nine', 'ٹین': 'ten', 'چیلر': 'chiller',
+    'سیل': 'sale', 'کھاتا': 'khata', 'کھاتے': 'khata', 'دود': 'doodh',
+    'لیا': 'liya', 'خریدا': 'khareeda', 'کھلایا': 'khilaya',
+    'استعمال': 'istemal', 'منگوایا': 'mangwaya', 'بھیج': 'bheja',
+    'ڈال': 'dala', 'نکال': 'nikala', 'بیچ': 'becha', 'ساڑھے': 'saadhe',
+    'پونے': 'paune', 'سوا': 'sawa',
     'پاؤ': 'pao', 'صفر': 'sifar',
   };
 
@@ -1040,6 +1093,11 @@ class AssistantParser {
     'sattaanve': 97,
     'athaanve': 98,
     'ninyaanve': 99,
+    'one': 1, 'two': 2, 'three': 3, 'four': 4, 'five': 5,
+    'six': 6, 'seven': 7, 'eight': 8, 'nine': 9, 'ten': 10,
+    'eleven': 11, 'twelve': 12, 'fifteen': 15, 'twenty': 20,
+    'thirty': 30, 'forty': 40, 'fifty': 50, 'sixty': 60,
+    'seventy': 70, 'eighty': 80, 'ninety': 90,
     'dedh': 1.5,
     'dhai': 2.5,
     'aadha': 0.5,
@@ -1049,6 +1107,8 @@ class AssistantParser {
 
   static const _multipliers = <String, double>{
     'sau': 100,
+    'hundred': 100,
+    'thousand': 1000,
     'hazaar': 1000,
     'hazar': 1000,
     'lakh': 100000,
@@ -1057,6 +1117,9 @@ class AssistantParser {
   };
 
   static bool _isNumberToken(String t) =>
+      t == 'saadhe' ||
+      t == 'paune' ||
+      t == 'sawa' ||
       _numberWords.containsKey(t) ||
       _multipliers.containsKey(t) ||
       double.tryParse(t) != null;
@@ -1070,6 +1133,18 @@ class AssistantParser {
         continue;
       }
       final start = i;
+      // "saadhe paanch" = 5.5, "paune paanch" = 4.75, "sawa paanch" = 5.25
+      if ((tokens[i] == 'saadhe' || tokens[i] == 'paune' || tokens[i] == 'sawa') &&
+          i + 1 < tokens.length &&
+          _numberWords.containsKey(tokens[i + 1])) {
+        final base = _numberWords[tokens[i + 1]]!;
+        final add = tokens[i] == 'saadhe'
+            ? 0.5
+            : (tokens[i] == 'paune' ? -0.25 : 0.25);
+        spans.add(_Span(start, i + 2, base + add));
+        i += 2;
+        continue;
+      }
       // Digit token akela span hai ("180", "2.5"); us ke baad "point 5"
       // ho to fraction jod do.
       final digit = double.tryParse(tokens[i]);

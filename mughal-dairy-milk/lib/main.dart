@@ -17,6 +17,7 @@ import 'drive_sync.dart';
 import 'voice_service.dart';
 import 'report.dart';
 import 'store.dart';
+import 'sync.dart';
 import 'update.dart';
 import 'wanda_tab.dart';
 import 'staff_tab.dart';
@@ -156,7 +157,7 @@ class _DairyAppState extends State<DairyApp> {
   @override
   void initState() {
     super.initState();
-    store.load();
+    store.load().then((_) => DairySync.start(store));
     Future.delayed(const Duration(seconds: 2), () {
       if (mounted) setState(() => splash = false);
     });
@@ -426,6 +427,9 @@ class _HomeShellState extends State<HomeShell> {
           encoder: AudioEncoder.wav,
           sampleRate: 16000,
           numChannels: 1,
+          autoGain: true,
+          echoCancel: true,
+          noiseSuppress: true,
         ),
         path: recordingPath!,
       );
@@ -774,6 +778,33 @@ void showSettings(BuildContext context, DairyStore s) {
             ),
           ),
           const SizedBox(height: 14),
+          AnimatedBuilder(
+            animation: s,
+            builder: (_, _) => Text(
+              s.syncStatus,
+              style: const TextStyle(color: kGreen, fontWeight: FontWeight.w700),
+            ),
+          ),
+          const SizedBox(height: 8),
+          OutlinedButton.icon(
+            onPressed: () async {
+              final ok = await DairySync.syncNow();
+              if (context.mounted) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  SnackBar(
+                    content: Text(
+                      ok
+                          ? 'Sync ho gaya / سنک ہو گیا'
+                          : 'Internet check karein / انٹرنیٹ دیکھیں',
+                    ),
+                  ),
+                );
+              }
+            },
+            icon: const Icon(Icons.sync),
+            label: const Text('Sync Now — Sab Mobiles / ابھی سنک کریں'),
+          ),
+          const SizedBox(height: 8),
           OutlinedButton.icon(
             onPressed: () async {
               Navigator.pop(context);

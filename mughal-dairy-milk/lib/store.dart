@@ -98,6 +98,7 @@ class Customer {
     this.openingBalance = 0,
     this.dailyQty = 0,
     this.paused = false,
+    this.updatedAt = '',
   });
   final String id;
   final String name;
@@ -106,6 +107,7 @@ class Customer {
   final double openingBalance;
   final double dailyQty; // rozana fixed quantity
   final bool paused; // chhutti / pause
+  final String updatedAt; // sync: naya edit jeet-ta hai
 
   Map<String, dynamic> toJson() => {
     'id': id,
@@ -115,6 +117,7 @@ class Customer {
     'openingBalance': openingBalance,
     'dailyQty': dailyQty,
     'paused': paused,
+    'updatedAt': updatedAt,
   };
   factory Customer.fromJson(Map<String, dynamic> j) => Customer(
     id: j['id'] as String,
@@ -124,6 +127,7 @@ class Customer {
     openingBalance: (j['openingBalance'] as num? ?? 0).toDouble(),
     dailyQty: (j['dailyQty'] as num? ?? 0).toDouble(),
     paused: j['paused'] as bool? ?? false,
+    updatedAt: j['updatedAt'] as String? ?? '',
   );
 }
 
@@ -133,22 +137,26 @@ class Staff {
     required this.name,
     this.phone = '',
     this.monthlySalary = 0,
+    this.updatedAt = '',
   });
   final String id;
   final String name;
   final String phone;
   final double monthlySalary;
+  final String updatedAt;
   Map<String, dynamic> toJson() => {
     'id': id,
     'name': name,
     'phone': phone,
     'monthlySalary': monthlySalary,
+    'updatedAt': updatedAt,
   };
   factory Staff.fromJson(Map<String, dynamic> j) => Staff(
     id: j['id'] as String,
     name: j['name'] as String,
     phone: j['phone'] as String? ?? '',
     monthlySalary: (j['monthlySalary'] as num? ?? 0).toDouble(),
+    updatedAt: j['updatedAt'] as String? ?? '',
   );
 }
 
@@ -170,6 +178,17 @@ class DairyStore extends ChangeNotifier {
   double micY = -1;
   List<String> rateHistory = [];
   bool loaded = false;
+
+  /// Multi-mobile sync: delete shuda ids (tombstones) taake doosre
+  /// mobile se purani copy wapas na aa jaye. id -> delete time ISO.
+  Map<String, String> deletedIds = {};
+  String settingsUpdatedAt = '';
+  String syncStatus = 'Sync ON / سنک آن ہے';
+  String lastSyncAt = '';
+
+  /// Local tabdeeli par cloud sync ko khabar (sync.dart lagata hai).
+  void Function()? onLocalChange;
+  bool _applyingRemote = false;
 
   Future<void> load() async {
     try {
@@ -204,6 +223,11 @@ class DairyStore extends ChangeNotifier {
         rateHistory = (j['rateHistory'] as List? ?? [])
             .map((e) => '$e')
             .toList();
+        deletedIds = ((j['deletedIds'] as Map?) ?? {}).map(
+          (k, v) => MapEntry('$k', '$v'),
+        );
+        settingsUpdatedAt = j['settingsUpdatedAt'] as String? ?? '';
+        lastSyncAt = j['lastSyncAt'] as String? ?? '';
       }
     } catch (_) {
       // Kharab purana data app ko band na kare; khaali state se khule.
@@ -230,6 +254,9 @@ class DairyStore extends ChangeNotifier {
       'micX': micX,
       'micY': micY,
       'rateHistory': rateHistory,
+      'deletedIds': deletedIds,
+      'settingsUpdatedAt': settingsUpdatedAt,
+      'lastSyncAt': lastSyncAt,
     });
     // Writes queue mein: tez entries par purana snapshot naye ko na kaate.
     _saveChain = _saveChain
@@ -238,7 +265,11 @@ class DairyStore extends ChangeNotifier {
           await p.setString('mughal_dairy_v1', snapshot);
         })
         .catchError((_) {});
+    if (!_applyingRemote) onLocalChange?.call();
   }
+
+  void _touchSettings() =>
+      settingsUpdatedAt = DateTime.now().toIso8601String();
 
   void addEntry(DairyEntry e) {
     entries.add(e);
@@ -247,6 +278,7 @@ class DairyStore extends ChangeNotifier {
 
   void deleteEntry(String id) {
     entries.removeWhere((e) => e.id == id);
+    deletedIds[id] = DateTime.now().toIso8601String();
     _save();
   }
 
@@ -257,6 +289,7 @@ class DairyStore extends ChangeNotifier {
 
   void deleteCustomer(String id) {
     customers.removeWhere((c) => c.id == id);
+    deletedIds[id] = DateTime.now().toIso8601String();
     _save();
   }
 
@@ -275,6 +308,7 @@ class DairyStore extends ChangeNotifier {
   void setDefaultRate(double r) {
     if (r > 0) {
       defaultRate = r;
+      _touchSettings();
       _save();
     }
   }
@@ -538,6 +572,7 @@ class DairyStore extends ChangeNotifier {
 
   void markChillerCleared(String today) {
     lastChillerClearDate = today;
+    _touchSettings();
     _save();
   }
 
@@ -563,7 +598,16 @@ class DairyStore extends ChangeNotifier {
         '${dateKey(DateTime.now())} ${c.name}: Rs ${old.rate.round()} -> Rs ${c.rate.round()}',
       );
     }
-    customers[i] = c;
+    customers[i] = Customer(
+      id: c.id,
+      name: c.name,
+      phone: c.phone,
+      rate: c.rate,
+      openingBalance: c.openingBalance,
+      dailyQty: c.dailyQty,
+      paused: c.paused,
+      updatedAt: DateTime.now().toIso8601String(),
+    );
     _save();
   }
 
@@ -643,13 +687,20 @@ class DairyStore extends ChangeNotifier {
 
   void deleteStaff(String id) {
     staff.removeWhere((e) => e.id == id);
+    deletedIds[id] = DateTime.now().toIso8601String();
     _save();
   }
 
   void updateStaff(Staff m) {
     final i = staff.indexWhere((e) => e.id == m.id);
     if (i >= 0) {
-      staff[i] = m;
+      staff[i] = Staff(
+        id: m.id,
+        name: m.name,
+        phone: m.phone,
+        monthlySalary: m.monthlySalary,
+        updatedAt: DateTime.now().toIso8601String(),
+      );
       _save();
     }
   }
@@ -657,6 +708,7 @@ class DairyStore extends ChangeNotifier {
   void setWandaLowKg(double v) {
     if (v >= 0) {
       wandaLowKg = v;
+      _touchSettings();
       _save();
     }
   }
@@ -700,4 +752,106 @@ class DairyStore extends ChangeNotifier {
 
   double totalDues(String d) =>
       customers.fold(0.0, (a, c) => a + customerBalance(c.id, d));
+
+  // ---- Multi-mobile sync ----
+  Map<String, dynamic> exportSyncJson() => {
+    'entries': entries.map((e) => e.toJson()).toList(),
+    'customers': customers.map((c) => c.toJson()).toList(),
+    'staff': staff.map((c) => c.toJson()).toList(),
+    'deletedIds': deletedIds,
+    'wandaLowKg': wandaLowKg,
+    'whatsappNumber': whatsappNumber,
+    'reportWhatsappNumber': reportWhatsappNumber,
+    'defaultRate': defaultRate,
+    'lastChillerClearDate': lastChillerClearDate,
+    'rateHistory': rateHistory,
+    'settingsUpdatedAt': settingsUpdatedAt,
+  };
+
+  /// Doosre mobile ka data mila do: entries/customers/staff id se union,
+  /// delete tombstone jeet-ta hai, customer/staff/settings naya edit
+  /// jeet-ta hai. Kisi ki entry gum nahi hoti.
+  /// Return: kuch tabdeel hua ya nahi.
+  bool mergeRemote(Map<String, dynamic> j) {
+    final before = jsonEncode(exportSyncJson());
+    final remoteDeleted = ((j['deletedIds'] as Map?) ?? {}).map(
+      (k, v) => MapEntry('$k', '$v'),
+    );
+    remoteDeleted.forEach((id, ts) {
+      final cur = deletedIds[id];
+      if (cur == null || ts.compareTo(cur) > 0) deletedIds[id] = ts;
+    });
+    final entryById = {for (final e in entries) e.id: e};
+    for (final raw in (j['entries'] as List? ?? [])) {
+      try {
+        final e = DairyEntry.fromJson(raw as Map<String, dynamic>);
+        entryById.putIfAbsent(e.id, () => e);
+      } catch (_) {}
+    }
+    entries = entryById.values
+        .where((e) => !deletedIds.containsKey(e.id))
+        .toList()
+      ..sort((a, b) => a.id.compareTo(b.id));
+    final custById = {for (final c in customers) c.id: c};
+    for (final raw in (j['customers'] as List? ?? [])) {
+      try {
+        final c = Customer.fromJson(raw as Map<String, dynamic>);
+        final cur = custById[c.id];
+        if (cur == null || c.updatedAt.compareTo(cur.updatedAt) > 0) {
+          custById[c.id] = c;
+        }
+      } catch (_) {}
+    }
+    customers = custById.values
+        .where((c) => !deletedIds.containsKey(c.id))
+        .toList();
+    final staffById = {for (final m in staff) m.id: m};
+    for (final raw in (j['staff'] as List? ?? [])) {
+      try {
+        final m = Staff.fromJson(raw as Map<String, dynamic>);
+        final cur = staffById[m.id];
+        if (cur == null || m.updatedAt.compareTo(cur.updatedAt) > 0) {
+          staffById[m.id] = m;
+        }
+      } catch (_) {}
+    }
+    staff = staffById.values
+        .where((m) => !deletedIds.containsKey(m.id))
+        .toList();
+    final remoteSettingsAt = j['settingsUpdatedAt'] as String? ?? '';
+    if (remoteSettingsAt.compareTo(settingsUpdatedAt) > 0) {
+      settingsUpdatedAt = remoteSettingsAt;
+      wandaLowKg = (j['wandaLowKg'] as num? ?? wandaLowKg).toDouble();
+      final wa = j['whatsappNumber'] as String?;
+      if (wa != null && wa.replaceAll(RegExp(r'[^0-9]'), '').length >= 10) {
+        whatsappNumber = wa;
+      }
+      final rwa = j['reportWhatsappNumber'] as String?;
+      if (rwa != null && rwa.replaceAll(RegExp(r'[^0-9]'), '').length >= 10) {
+        reportWhatsappNumber = rwa;
+      }
+      final rate = (j['defaultRate'] as num? ?? 0).toDouble();
+      if (rate > 0) defaultRate = rate;
+      lastChillerClearDate =
+          j['lastChillerClearDate'] as String? ?? lastChillerClearDate;
+    }
+    for (final h in (j['rateHistory'] as List? ?? [])) {
+      if (!rateHistory.contains('$h')) rateHistory.add('$h');
+    }
+    final changed = jsonEncode(exportSyncJson()) != before;
+    if (changed) {
+      _applyingRemote = true;
+      _save();
+      _applyingRemote = false;
+    }
+    return changed;
+  }
+
+  void setSyncStatus(String status, {bool ok = false}) {
+    syncStatus = status;
+    if (ok) lastSyncAt = DateTime.now().toIso8601String();
+    _applyingRemote = true;
+    _save();
+    _applyingRemote = false;
+  }
 }

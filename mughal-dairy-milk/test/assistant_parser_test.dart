@@ -75,11 +75,11 @@ void main() {
       expect(c.session, AssistantSession.shaam);
     });
 
-    test('session na ho to missing session', () {
+    test('session na ho to abhi ka waqt khud lagta hai', () {
       final c = parse('chiller mein 40 kilo dala');
       expect(c.intent, AssistantIntent.chillerIn);
-      expect(c.missingFields, contains('session'));
-      expect(c.isComplete, isFalse);
+      expect(c.session, isNotNull);
+      expect(c.isComplete, isTrue);
     });
 
     test('direction na ho to poochna parega', () {

@@ -15,8 +15,8 @@ import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
 
-const kAppVersionName = '1.0.4';
-const kAppVersionCode = 5;
+const kAppVersionName = '1.0.5';
+const kAppVersionCode = 6;
 const kUpdateManifestUrl =
     'https://nigraantv.xyz/apps/mughal-dairy-version.json';
 
