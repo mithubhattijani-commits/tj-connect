@@ -1,0 +1,330 @@
+import 'dart:convert';
+
+import 'package:flutter/foundation.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+/// Entry types (stored as strings).
+class EType {
+  static const farm = 'farm'; // bhainson se nikla doodh
+  static const chillerIn = 'chillerIn';
+  static const chillerOut =
+      'chillerOut'; // dest: shop1/shop2/khata/dahi/wastage
+  static const shopSale = 'shopSale'; // shop 1/2, rate, cash
+  static const khataSale = 'khataSale'; // customer, rate, udhaar
+  static const dahiMade = 'dahiMade'; // qty = dahi kg, milkUsed
+  static const dahiSale = 'dahiSale'; // shop ya khata
+  static const payment = 'payment'; // customer se cash wasool
+  static const wastage = 'wastage'; // shop/chiller kharab
+  static const expense = 'expense';
+}
+
+class DairyEntry {
+  DairyEntry({
+    required this.id,
+    required this.date,
+    required this.type,
+    this.qty = 0,
+    this.rate = 0,
+    this.amount = 0,
+    this.shop,
+    this.customerId,
+    this.dest,
+    this.session,
+    this.milkUsed = 0,
+    this.note = '',
+  });
+
+  final String id;
+  final String date; // yyyy-MM-dd
+  final String type;
+  final double qty; // kg / litre
+  final double rate; // Rs per kg
+  final double amount; // for payment/expense; sales compute qty*rate if 0
+  final int? shop; // 1 or 2
+  final String? customerId;
+  final String? dest;
+  final String? session; // subah / shaam
+  final double milkUsed;
+  final String note;
+
+  double get total => amount != 0 ? amount : qty * rate;
+
+  Map<String, dynamic> toJson() => {
+    'id': id,
+    'date': date,
+    'type': type,
+    'qty': qty,
+    'rate': rate,
+    'amount': amount,
+    'shop': shop,
+    'customerId': customerId,
+    'dest': dest,
+    'session': session,
+    'milkUsed': milkUsed,
+    'note': note,
+  };
+
+  factory DairyEntry.fromJson(Map<String, dynamic> j) => DairyEntry(
+    id: j['id'] as String,
+    date: j['date'] as String,
+    type: j['type'] as String,
+    qty: (j['qty'] as num? ?? 0).toDouble(),
+    rate: (j['rate'] as num? ?? 0).toDouble(),
+    amount: (j['amount'] as num? ?? 0).toDouble(),
+    shop: j['shop'] as int?,
+    customerId: j['customerId'] as String?,
+    dest: j['dest'] as String?,
+    session: j['session'] as String?,
+    milkUsed: (j['milkUsed'] as num? ?? 0).toDouble(),
+    note: j['note'] as String? ?? '',
+  );
+}
+
+class Customer {
+  Customer({
+    required this.id,
+    required this.name,
+    this.phone = '',
+    this.rate = 180,
+    this.openingBalance = 0,
+  });
+  final String id;
+  final String name;
+  final String phone;
+  final double rate;
+  final double openingBalance;
+
+  Map<String, dynamic> toJson() => {
+    'id': id,
+    'name': name,
+    'phone': phone,
+    'rate': rate,
+    'openingBalance': openingBalance,
+  };
+  factory Customer.fromJson(Map<String, dynamic> j) => Customer(
+    id: j['id'] as String,
+    name: j['name'] as String,
+    phone: j['phone'] as String? ?? '',
+    rate: (j['rate'] as num? ?? 180).toDouble(),
+    openingBalance: (j['openingBalance'] as num? ?? 0).toDouble(),
+  );
+}
+
+String dateKey(DateTime d) =>
+    '${d.year.toString().padLeft(4, '0')}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
+
+class DairyStore extends ChangeNotifier {
+  List<DairyEntry> entries = [];
+  List<Customer> customers = [];
+  String whatsappNumber =
+      '923090808180'; // owner number, settings se changeable
+  double defaultRate = 180;
+  bool loaded = false;
+
+  Future<void> load() async {
+    try {
+      final p = await SharedPreferences.getInstance();
+      final raw = p.getString('mughal_dairy_v1');
+      if (raw != null) {
+        final j = jsonDecode(raw) as Map<String, dynamic>;
+        entries = (j['entries'] as List? ?? [])
+            .map((e) => DairyEntry.fromJson(e as Map<String, dynamic>))
+            .toList();
+        customers = (j['customers'] as List? ?? [])
+            .map((e) => Customer.fromJson(e as Map<String, dynamic>))
+            .toList();
+        final wa = j['whatsappNumber'] as String?;
+        if (wa != null && wa.replaceAll(RegExp(r'[^0-9]'), '').length >= 10) {
+          whatsappNumber = wa;
+        }
+        final rate = (j['defaultRate'] as num? ?? 180).toDouble();
+        if (rate > 0) defaultRate = rate;
+      }
+    } catch (_) {
+      // Kharab purana data app ko band na kare; khaali state se khule.
+      entries = [];
+      customers = [];
+    }
+    loaded = true;
+    notifyListeners();
+  }
+
+  Future<void> _saveChain = Future.value();
+
+  void _save() {
+    notifyListeners(); // UI foran update ho, disk write baad mein
+    final snapshot = jsonEncode({
+      'entries': entries.map((e) => e.toJson()).toList(),
+      'customers': customers.map((c) => c.toJson()).toList(),
+      'whatsappNumber': whatsappNumber,
+      'defaultRate': defaultRate,
+    });
+    // Writes queue mein: tez entries par purana snapshot naye ko na kaate.
+    _saveChain = _saveChain
+        .then((_) async {
+          final p = await SharedPreferences.getInstance();
+          await p.setString('mughal_dairy_v1', snapshot);
+        })
+        .catchError((_) {});
+  }
+
+  void addEntry(DairyEntry e) {
+    entries.add(e);
+    _save();
+  }
+
+  void deleteEntry(String id) {
+    entries.removeWhere((e) => e.id == id);
+    _save();
+  }
+
+  void addCustomer(Customer c) {
+    customers.add(c);
+    _save();
+  }
+
+  void deleteCustomer(String id) {
+    customers.removeWhere((c) => c.id == id);
+    _save();
+  }
+
+  void setWhatsapp(String n) {
+    if (n.replaceAll(RegExp(r'[^0-9]'), '').length < 10) return;
+    whatsappNumber = n;
+    _save();
+  }
+
+  void setDefaultRate(double r) {
+    if (r > 0) {
+      defaultRate = r;
+      _save();
+    }
+  }
+
+  Customer? customerById(String? id) {
+    for (final c in customers) {
+      if (c.id == id) return c;
+    }
+    return null;
+  }
+
+  List<DairyEntry> onDate(String date) =>
+      entries.where((e) => e.date == date).toList();
+  List<DairyEntry> upTo(String date) =>
+      entries.where((e) => e.date.compareTo(date) <= 0).toList();
+
+  double _sum(Iterable<DairyEntry> es, double Function(DairyEntry) f) =>
+      es.fold(0.0, (a, e) => a + f(e));
+
+  // ---- Daily figures ----
+  double farmTotal(String d) =>
+      _sum(onDate(d).where((e) => e.type == EType.farm), (e) => e.qty);
+  double chillerIn(String d) =>
+      _sum(onDate(d).where((e) => e.type == EType.chillerIn), (e) => e.qty);
+  double chillerOut(String d) =>
+      _sum(onDate(d).where((e) => e.type == EType.chillerOut), (e) => e.qty);
+  double chillerBalance(String d) =>
+      _sum(upTo(d).where((e) => e.type == EType.chillerIn), (e) => e.qty) -
+      _sum(upTo(d).where((e) => e.type == EType.chillerOut), (e) => e.qty);
+
+  double shopReceived(String d, int shop) => _sum(
+    onDate(d).where((e) => e.type == EType.chillerOut && e.dest == 'shop$shop'),
+    (e) => e.qty,
+  );
+  double shopSoldQty(String d, int shop) => _sum(
+    onDate(d).where((e) => e.type == EType.shopSale && e.shop == shop),
+    (e) => e.qty,
+  );
+  double shopSaleAmount(String d, int shop) => _sum(
+    onDate(d).where(
+      (e) =>
+          (e.type == EType.shopSale || e.type == EType.dahiSale) &&
+          e.shop == shop,
+    ),
+    (e) => e.total,
+  );
+  double shopRemaining(String d, int shop) {
+    final received = _sum(
+      upTo(d).where((e) => e.type == EType.chillerOut && e.dest == 'shop$shop'),
+      (e) => e.qty,
+    );
+    final sold = _sum(
+      upTo(d).where((e) => e.type == EType.shopSale && e.shop == shop),
+      (e) => e.qty,
+    );
+    final waste = _sum(
+      upTo(d).where((e) => e.type == EType.wastage && e.shop == shop),
+      (e) => e.qty,
+    );
+    return received - sold - waste;
+  }
+
+  double dahiMade(String d) =>
+      _sum(onDate(d).where((e) => e.type == EType.dahiMade), (e) => e.qty);
+  double dahiMilkUsed(String d) =>
+      _sum(onDate(d).where((e) => e.type == EType.dahiMade), (e) => e.milkUsed);
+  double dahiSoldQty(String d) =>
+      _sum(onDate(d).where((e) => e.type == EType.dahiSale), (e) => e.qty);
+  double dahiRemaining(String d) =>
+      _sum(upTo(d).where((e) => e.type == EType.dahiMade), (e) => e.qty) -
+      _sum(upTo(d).where((e) => e.type == EType.dahiSale), (e) => e.qty);
+
+  /// Rate-wise sale breakdown: rate -> [qty, amount]
+  Map<double, List<double>> rateBreakdown(String d) {
+    final m = <double, List<double>>{};
+    for (final e in onDate(d).where(
+      (e) =>
+          e.type == EType.shopSale ||
+          e.type == EType.khataSale ||
+          e.type == EType.dahiSale,
+    )) {
+      final v = m.putIfAbsent(e.rate, () => [0, 0]);
+      v[0] += e.qty;
+      v[1] += e.total;
+    }
+    return m;
+  }
+
+  double khataSaleAmount(String d) => _sum(
+    onDate(d).where(
+      (e) =>
+          e.type == EType.khataSale ||
+          (e.type == EType.dahiSale && e.customerId != null),
+    ),
+    (e) => e.total,
+  );
+  double khataSaleQty(String d) =>
+      _sum(onDate(d).where((e) => e.type == EType.khataSale), (e) => e.qty);
+  double paymentsReceived(String d) =>
+      _sum(onDate(d).where((e) => e.type == EType.payment), (e) => e.total);
+  double cashSaleAmount(String d) => _sum(
+    onDate(d).where(
+      (e) =>
+          e.type == EType.shopSale ||
+          (e.type == EType.dahiSale && e.shop != null),
+    ),
+    (e) => e.total,
+  );
+  double totalCashReceived(String d) => cashSaleAmount(d) + paymentsReceived(d);
+  double expenses(String d) =>
+      _sum(onDate(d).where((e) => e.type == EType.expense), (e) => e.total);
+  double wastageQty(String d) =>
+      _sum(onDate(d).where((e) => e.type == EType.wastage), (e) => e.qty);
+
+  /// Customer ka total baqaya (opening + khata sale - payments), date tak.
+  double customerBalance(String customerId, String upToDate) {
+    final c = customerById(customerId);
+    var bal = c?.openingBalance ?? 0;
+    for (final e in upTo(upToDate).where((e) => e.customerId == customerId)) {
+      if (e.type == EType.khataSale || e.type == EType.dahiSale) {
+        bal += e.total;
+      } else if (e.type == EType.payment) {
+        bal -= e.total;
+      }
+    }
+    return bal;
+  }
+
+  double totalDues(String d) =>
+      customers.fold(0.0, (a, c) => a + customerBalance(c.id, d));
+}
