@@ -508,6 +508,7 @@ class _HomeShellState extends State<HomeShell> {
         session: cmd.session?.value,
         milkUsed: cmd.milkUsedKg ?? 0,
         note: cmd.note,
+        createdAt: DateTime.now().toIso8601String(),
       ),
     );
     assistant.reset();
@@ -562,16 +563,40 @@ class _HomeShellState extends State<HomeShell> {
           ),
         ],
       ),
-      body: pages[tab],
-      floatingActionButton: AssistantMicButton(
-        controller: assistant,
-        onStartRecord: startRecording,
-        onStopRecord: stopRecording,
-        onTextSubmit: showParsed,
-        onConfirm: confirmAssistant,
-        onCancel: () {
-          pendingCommand = null;
-          assistant.reset();
+      body: LayoutBuilder(
+        builder: (context, box) {
+          final maxX = (box.maxWidth - 64).clamp(0.0, double.infinity);
+          final maxY = (box.maxHeight - 64).clamp(0.0, double.infinity);
+          var mx = s.micX < 0 ? maxX - 8 : s.micX.clamp(0.0, maxX);
+          var my = s.micY < 0 ? maxY - 8 : s.micY.clamp(0.0, maxY);
+          return Stack(
+            children: [
+              Positioned.fill(child: pages[tab]),
+              Positioned(
+                left: mx,
+                top: my,
+                child: GestureDetector(
+                  // Mic button movable: pakad kar aage peeche karein, tap se assistant.
+                  onPanUpdate: (det) {
+                    mx = (mx + det.delta.dx).clamp(0.0, maxX);
+                    my = (my + det.delta.dy).clamp(0.0, maxY);
+                    s.setMicPosition(mx, my);
+                  },
+                  child: AssistantMicButton(
+                    controller: assistant,
+                    onStartRecord: startRecording,
+                    onStopRecord: stopRecording,
+                    onTextSubmit: showParsed,
+                    onConfirm: confirmAssistant,
+                    onCancel: () {
+                      pendingCommand = null;
+                      assistant.reset();
+                    },
+                  ),
+                ),
+              ),
+            ],
+          );
         },
       ),
       bottomNavigationBar: NavigationBar(
@@ -794,11 +819,7 @@ void showSettings(BuildContext context, DairyStore s) {
                 await VoiceService.ensureModel();
                 if (context.mounted) {
                   ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(
-                      content: Text(
-                        'Urdu voice model ready / اردو وائس ماڈل تیار ہے',
-                      ),
-                    ),
+                    const SnackBar(content: Text('Jaani ready / جانی تیار ہے')),
                   );
                 }
               } catch (_) {
@@ -815,7 +836,7 @@ void showSettings(BuildContext context, DairyStore s) {
             },
             icon: const Icon(Icons.mic),
             label: const Text(
-              'Download Urdu Voice Model (135 MB) / اردو وائس ماڈل',
+              'Jaani Urdu Voice Model (135 MB) / جانی اردو ماڈل',
             ),
           ),
           const SizedBox(height: 6),
@@ -833,6 +854,11 @@ void showSettings(BuildContext context, DairyStore s) {
             label: const Text('Check for Updates / اپڈیٹ دیکھیں'),
           ),
           const SizedBox(height: 6),
+          if (s.rateHistory.isNotEmpty)
+            Text(
+              'Rate History: ${s.rateHistory.last}',
+              style: const TextStyle(color: kMuted, fontSize: 11),
+            ),
           const Text(
             'Version $kAppVersionName',
             style: TextStyle(color: kMuted, fontSize: 12),
@@ -1048,6 +1074,88 @@ class DashboardTab extends StatelessWidget {
             ),
           ],
         ),
+        sectionTitle('Profit & Cash / منافع اور کیش'),
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(12),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('Total Sale / کل سیل: ${fmtRs(s.totalSaleAmount(date))}'),
+                Text(
+                  'Expenses / خرچے: ${fmtRs(s.expenses(date))} '
+                  '(Farm ${fmtRs(s.expensesFor(date, dest: 'farm'))}, '
+                  'Shop1 ${fmtRs(s.expensesFor(date, dest: 'shop1'))}, '
+                  'Shop2 ${fmtRs(s.expensesFor(date, dest: 'shop2'))})',
+                ),
+                Text(
+                  'Profit / منافع: ${fmtRs(s.profit(date))} • '
+                  'Cost/kg Rs ${s.costPerKg(date).toStringAsFixed(1)}',
+                  style: const TextStyle(
+                    fontWeight: FontWeight.w800,
+                    color: kGreen,
+                  ),
+                ),
+                Text('Cash Closing / کیش بند: ${fmtRs(s.cashClosing(date))}'),
+                if (s.milkDifference(date).abs() > 0.5)
+                  Text(
+                    'Milk Difference / دودھ فرق: ${fmtKg(s.milkDifference(date))} — check karein',
+                    style: const TextStyle(
+                      color: Colors.red,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                const SizedBox(height: 10),
+                const Text(
+                  'Last 7 Days Sale / پچھلے 7 دن سیل',
+                  style: TextStyle(fontWeight: FontWeight.w800, color: kGreen),
+                ),
+                const SizedBox(height: 6),
+                Builder(
+                  builder: (_) {
+                    final end = DateTime.tryParse(date) ?? DateTime.now();
+                    final days = [
+                      for (var i = 6; i >= 0; i--)
+                        dateKey(end.subtract(Duration(days: i))),
+                    ];
+                    final vals = [for (final d in days) s.totalSaleAmount(d)];
+                    final maxV = vals.fold(1.0, (a, b) => b > a ? b : a);
+                    return Row(
+                      crossAxisAlignment: CrossAxisAlignment.end,
+                      children: [
+                        for (var i = 0; i < days.length; i++)
+                          Expanded(
+                            child: Column(
+                              children: [
+                                Container(
+                                  height: 8 + 56 * (vals[i] / maxV),
+                                  margin: const EdgeInsets.symmetric(
+                                    horizontal: 3,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: kGreen,
+                                    borderRadius: BorderRadius.circular(6),
+                                  ),
+                                ),
+                                const SizedBox(height: 3),
+                                Text(
+                                  days[i].substring(8),
+                                  style: const TextStyle(
+                                    fontSize: 10,
+                                    color: kMuted,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                      ],
+                    );
+                  },
+                ),
+              ],
+            ),
+          ),
+        ),
         const SizedBox(height: 16),
         FilledButton.icon(
           style: FilledButton.styleFrom(
@@ -1104,20 +1212,32 @@ Future<void> showEntryDialog(
   bool askMilkUsed = false,
   String qtyLabel = 'Quantity (kg) / مقدار',
   String? initialSession,
+  double? initialRate,
+  double? initialQty,
+  String? fixedDest,
+  String? expenseDest,
 }) async {
-  final qtyCtl = TextEditingController();
+  final qtyCtl = TextEditingController(
+    text: initialQty != null && initialQty > 0
+        ? initialQty.toStringAsFixed(
+            initialQty == initialQty.roundToDouble() ? 0 : 1,
+          )
+        : '',
+  );
   final rateCtl = TextEditingController(
     text:
-        (customerId != null
-                ? (s.customerById(customerId)?.rate ?? s.defaultRate)
-                : s.defaultRate)
+        (initialRate ??
+                (customerId != null
+                    ? (s.customerById(customerId)?.rate ?? s.defaultRate)
+                    : s.defaultRate))
             .toStringAsFixed(0),
   );
   final amountCtl = TextEditingController();
   final milkCtl = TextEditingController();
   final noteCtl = TextEditingController();
   String session = initialSession ?? 'subah';
-  String dest = 'shop1';
+  String dest = fixedDest ?? 'shop1';
+  String expDest = expenseDest ?? (shop != null ? 'shop$shop' : 'farm');
   String? error;
 
   await showDialog(
@@ -1152,7 +1272,7 @@ Future<void> showEntryDialog(
                     onSelectionChanged: (v) => setSt(() => session = v.first),
                   ),
                 const SizedBox(height: 14),
-                if (askDest)
+                if (askDest && fixedDest == null)
                   DropdownButtonFormField<String>(
                     initialValue: dest,
                     decoration: const InputDecoration(
@@ -1163,6 +1283,18 @@ Future<void> showEntryDialog(
                       DropdownMenuItem(value: 'shop2', child: Text('Shop 2')),
                       DropdownMenuItem(value: 'khata', child: Text('Khata')),
                       DropdownMenuItem(value: 'dahi', child: Text('Dahi')),
+                      DropdownMenuItem(
+                        value: 'home',
+                        child: Text('Home Use / گھر'),
+                      ),
+                      DropdownMenuItem(
+                        value: 'calf',
+                        child: Text('Calf / بچھڑا'),
+                      ),
+                      DropdownMenuItem(
+                        value: 'free',
+                        child: Text('Free/Sample / مفت'),
+                      ),
                       DropdownMenuItem(
                         value: 'wastage',
                         child: Text('Wastage'),
@@ -1241,11 +1373,61 @@ Future<void> showEntryDialog(
                       labelText: 'Amount Rs / رقم',
                     ),
                   ),
+                if (type == EType.expense) ...[
+                  const SizedBox(height: 10),
+                  DropdownButtonFormField<String>(
+                    initialValue: expDest,
+                    decoration: const InputDecoration(
+                      labelText: 'Expense Place / خرچہ کہاں',
+                    ),
+                    items: const [
+                      DropdownMenuItem(
+                        value: 'farm',
+                        child: Text('Farm / فارم'),
+                      ),
+                      DropdownMenuItem(value: 'shop1', child: Text('Shop 1')),
+                      DropdownMenuItem(value: 'shop2', child: Text('Shop 2')),
+                      DropdownMenuItem(
+                        value: 'general',
+                        child: Text('General / عام'),
+                      ),
+                    ],
+                    onChanged: (v) => setSt(() => expDest = v ?? 'farm'),
+                  ),
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 6,
+                    children: [
+                      for (final c in [
+                        'Wanda/Feed',
+                        'Vet/Medicine',
+                        'Labour',
+                        'Bijli',
+                        'Diesel',
+                        'Transport',
+                        'Rent',
+                        'Misc',
+                      ])
+                        ChoiceChip(
+                          label: Text(c),
+                          selected: noteCtl.text == c,
+                          onSelected: (_) => setSt(() => noteCtl.text = c),
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    'Time / وقت: ${TimeOfDay.now().format(ctx)} (auto note)',
+                    style: const TextStyle(color: kMuted, fontSize: 12),
+                  ),
+                ],
                 const SizedBox(height: 10),
                 TextField(
                   controller: noteCtl,
-                  decoration: const InputDecoration(
-                    labelText: 'Note (Optional) / نوٹ',
+                  decoration: InputDecoration(
+                    labelText: type == EType.expense
+                        ? 'Expense Note / خرچہ تفصیل (kis cheez par)'
+                        : 'Note (Optional) / نوٹ',
                   ),
                 ),
                 if (error != null) ...[
@@ -1272,12 +1454,13 @@ Future<void> showEntryDialog(
                 final milk = parseNum(milkCtl.text) ?? 0;
                 // Khaali / zero / negative entry totals kharab karti hai.
                 final bad = askAmount
-                    ? amount <= 0
+                    ? amount <= 0 ||
+                          (type == EType.expense && noteCtl.text.trim().isEmpty)
                     : qty <= 0 || (askRate && rate <= 0) || milk < 0;
                 if (bad) {
                   setSt(
                     () => error = askAmount
-                        ? 'Enter correct amount / درست رقم لکھیں'
+                        ? 'Enter amount and expense note / رقم اور خرچہ تفصیل لکھیں'
                         : 'Enter correct quantity${askRate ? ' and rate' : ''} / درست مقدار لکھیں',
                   );
                   return;
@@ -1290,12 +1473,21 @@ Future<void> showEntryDialog(
                     qty: askAmount ? 0 : qty,
                     rate: askRate ? rate : 0,
                     amount: askAmount ? amount : 0,
-                    shop: shop,
+                    shop: type == EType.expense
+                        ? (expDest == 'shop1'
+                              ? 1
+                              : expDest == 'shop2'
+                              ? 2
+                              : null)
+                        : shop,
                     customerId: customerId,
-                    dest: askDest ? dest : null,
+                    dest: type == EType.expense
+                        ? expDest
+                        : (askDest ? dest : null),
                     session: askSession ? session : null,
                     milkUsed: milk,
                     note: noteCtl.text.trim(),
+                    createdAt: DateTime.now().toIso8601String(),
                   ),
                 );
                 Navigator.pop(ctx);
@@ -1332,7 +1524,7 @@ String entryTitle(DairyStore s, DairyEntry e) {
     case EType.wastage:
       return 'Wastage ${e.shop != null ? 'Shop ${e.shop}' : ''}';
     case EType.expense:
-      return 'Expense / خرچہ ${e.note}';
+      return 'Expense / خرچہ (${e.dest ?? 'general'}) ${e.note}';
     default:
       return e.type;
   }
@@ -1351,7 +1543,12 @@ Widget entryList(DairyStore s, List<DairyEntry> list) {
         Card(
           child: ListTile(
             title: Text(entryTitle(s, e)),
-            subtitle: e.note.isEmpty ? null : Text(e.note),
+            subtitle: Text(
+              [
+                if (e.note.isNotEmpty) e.note,
+                if (e.createdAt.length >= 16) e.createdAt.substring(11, 16),
+              ].join(' • '),
+            ),
             trailing: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
@@ -1385,6 +1582,55 @@ Widget bigButton(String label, IconData icon, VoidCallback onTap) => Padding(
   ),
 );
 
+String entryTime(DairyEntry e) =>
+    e.createdAt.length >= 16 ? e.createdAt.substring(11, 16) : '';
+
+Widget expenseSection(
+  BuildContext context,
+  DairyStore s,
+  String date, {
+  required String dest,
+  int? shop,
+  required String title,
+}) {
+  final list = s.expenseEntries(date, dest: dest);
+  return Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      const SizedBox(height: 8),
+      Text(
+        '$title: ${fmtRs(s.expensesFor(date, dest: dest))}',
+        style: const TextStyle(fontWeight: FontWeight.w800, color: kGreen),
+      ),
+      for (final e in list.reversed)
+        ListTile(
+          dense: true,
+          leading: const Icon(Icons.money_off, color: kGold),
+          title: Text('${e.note} • ${fmtRs(e.total)}'),
+          subtitle: Text('Time / وقت: ${entryTime(e)}'),
+          trailing: IconButton(
+            icon: const Icon(Icons.delete_outline),
+            onPressed: () => s.deleteEntry(e.id),
+          ),
+        ),
+      bigButton(
+        'Add $title / خرچہ شامل کریں',
+        Icons.money_off,
+        () => showEntryDialog(
+          context,
+          s,
+          date,
+          type: EType.expense,
+          title: title,
+          shop: shop,
+          askAmount: true,
+          expenseDest: dest,
+        ),
+      ),
+    ],
+  );
+}
+
 // ---------------- Farm / Chiller tab ----------------
 
 class FarmTab extends StatelessWidget {
@@ -1401,7 +1647,8 @@ class FarmTab extends StatelessWidget {
           (e) =>
               e.type == EType.farm ||
               e.type == EType.chillerIn ||
-              e.type == EType.chillerOut,
+              e.type == EType.chillerOut ||
+              (e.type == EType.expense && e.dest == 'farm'),
         )
         .toList();
     return ListView(
@@ -1587,6 +1834,40 @@ class FarmTab extends StatelessWidget {
             askDest: true,
           ),
         ),
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(12),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Profit Today / آج منافع: ${fmtRs(s.profit(date))} • '
+                  'Cost/kg: Rs ${s.costPerKg(date).toStringAsFixed(1)}',
+                  style: const TextStyle(
+                    fontWeight: FontWeight.w800,
+                    color: kGreen,
+                  ),
+                ),
+                if (s.milkDifference(date).abs() > 0.5)
+                  Text(
+                    'Milk Difference Alert / دودھ فرق: ${fmtKg(s.milkDifference(date))} '
+                    'farm doodh chiller mein enter nahi / hisab check karein',
+                    style: const TextStyle(
+                      color: Colors.red,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                expenseSection(
+                  context,
+                  s,
+                  date,
+                  dest: 'farm',
+                  title: 'Farm Expenses / فارم خرچے',
+                ),
+              ],
+            ),
+          ),
+        ),
         const SizedBox(height: 8),
         entryList(s, list),
       ],
@@ -1603,6 +1884,28 @@ class ShopsTab extends StatelessWidget {
 
   Widget shopSection(BuildContext context, int shop) {
     final s = store;
+    final rates = s.shopRateBreakdown(date, shop);
+    void receivedDialog(String session) => showEntryDialog(
+      context,
+      s,
+      date,
+      type: EType.chillerOut,
+      title: 'Shop $shop Received / آیا',
+      askSession: true,
+      askDest: true,
+      fixedDest: 'shop$shop',
+      initialSession: session,
+    );
+    void saleDialog([double? rate]) => showEntryDialog(
+      context,
+      s,
+      date,
+      type: EType.shopSale,
+      title: 'Shop $shop Milk Sale / دودھ سیل',
+      shop: shop,
+      askRate: true,
+      initialRate: rate,
+    );
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(12),
@@ -1632,24 +1935,94 @@ class ShopsTab extends StatelessWidget {
               ],
             ),
             const SizedBox(height: 10),
-            metricRow([
-              ('Received / آیا', fmtKg(s.shopReceived(date, shop))),
-              ('Sold / سیل', fmtKg(s.shopSoldQty(date, shop))),
-              ('Remaining / بچا', fmtKg(s.shopRemaining(date, shop))),
-            ]),
+            // Saare boxes clickable
+            metricRow(
+              [
+                ('Received / آیا', fmtKg(s.shopReceived(date, shop))),
+                ('Sold / سیل', fmtKg(s.shopSoldQty(date, shop))),
+                ('Remaining / بچا', fmtKg(s.shopRemaining(date, shop))),
+              ],
+              onTaps: [
+                () => receivedDialog('subah'),
+                () => saleDialog(),
+                () => showEntryDialog(
+                  context,
+                  s,
+                  date,
+                  type: EType.wastage,
+                  title: 'Shop $shop wastage',
+                  shop: shop,
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            const Text(
+              'Received Three Times / تین وقت آیا',
+              style: TextStyle(fontWeight: FontWeight.w800, color: kGreen),
+            ),
+            const SizedBox(height: 4),
+            metricRow(
+              [
+                (
+                  'Morning / صبح',
+                  fmtKg(s.shopReceivedSession(date, shop, 'subah')),
+                ),
+                (
+                  'Afternoon / دوپہر',
+                  fmtKg(s.shopReceivedSession(date, shop, 'dopahar')),
+                ),
+                (
+                  'Evening / شام',
+                  fmtKg(s.shopReceivedSession(date, shop, 'shaam')),
+                ),
+              ],
+              onTaps: [
+                () => receivedDialog('subah'),
+                () => receivedDialog('dopahar'),
+                () => receivedDialog('shaam'),
+              ],
+            ),
+            const SizedBox(height: 8),
+            const Text(
+              'Rate-wise Sale / ریٹ سیل (tap = entry)',
+              style: TextStyle(fontWeight: FontWeight.w800, color: kGreen),
+            ),
+            const SizedBox(height: 4),
+            metricRow(
+              [
+                for (final r in [165.0, 170.0, 180.0, 200.0])
+                  (
+                    'Rs ${r.round()}',
+                    '${fmtKg(rates[r]?[0] ?? 0)}\n${fmtRs(rates[r]?[1] ?? 0)}',
+                  ),
+              ],
+              onTaps: [
+                for (final r in [165.0, 170.0, 180.0, 200.0])
+                  () => saleDialog(r),
+              ],
+            ),
             const SizedBox(height: 6),
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.symmetric(vertical: 10),
+              decoration: BoxDecoration(
+                color: kGoldSoft,
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Text(
+                'Total Sale Amount / کل سیل رقم: ${fmtRs(s.shopSaleAmount(date, shop))}',
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                  fontSize: 16,
+                  fontWeight: FontWeight.w800,
+                  color: kGreen,
+                ),
+              ),
+            ),
             bigButton(
               'Shop $shop Milk Sale / دودھ سیل',
               Icons.sell,
-              () => showEntryDialog(
-                context,
-                s,
-                date,
-                type: EType.shopSale,
-                title: 'Shop $shop sale',
-                shop: shop,
-                askRate: true,
-              ),
+              () => saleDialog(),
             ),
             bigButton(
               'Shop $shop Yogurt Sale / دہی سیل',
@@ -1676,6 +2049,14 @@ class ShopsTab extends StatelessWidget {
                 title: 'Shop $shop wastage',
                 shop: shop,
               ),
+            ),
+            expenseSection(
+              context,
+              s,
+              date,
+              dest: 'shop$shop',
+              shop: shop,
+              title: 'Shop $shop Expenses / خرچے',
             ),
           ],
         ),
@@ -1723,11 +2104,43 @@ class ShopsTab extends StatelessWidget {
                   ],
                 ),
                 const SizedBox(height: 10),
-                metricRow([
-                  ('Made Today / آج بنی', fmtKg(s.dahiMade(date))),
-                  ('Sold / بکی', fmtKg(s.dahiSoldQty(date))),
-                  ('Remaining / بچی', fmtKg(s.dahiRemaining(date))),
-                ]),
+                metricRow(
+                  [
+                    ('Made Today / آج بنی', fmtKg(s.dahiMade(date))),
+                    ('Sold / بکی', fmtKg(s.dahiSoldQty(date))),
+                    ('Remaining / بچی', fmtKg(s.dahiRemaining(date))),
+                  ],
+                  onTaps: [
+                    () => showEntryDialog(
+                      context,
+                      s,
+                      date,
+                      type: EType.dahiMade,
+                      title: 'Yogurt Made / دہی بنی',
+                      askMilkUsed: true,
+                      qtyLabel: 'Yogurt Made (kg) / دہی مقدار',
+                    ),
+                    () => showEntryDialog(
+                      context,
+                      s,
+                      date,
+                      type: EType.dahiSale,
+                      title: 'Shop 1 Yogurt Sale / دہی سیل',
+                      shop: 1,
+                      askRate: true,
+                      qtyLabel: 'Yogurt Quantity (kg) / دہی مقدار',
+                    ),
+                    () => showEntryDialog(
+                      context,
+                      s,
+                      date,
+                      type: EType.dahiMade,
+                      title: 'Yogurt Made / دہی بنی',
+                      askMilkUsed: true,
+                      qtyLabel: 'Yogurt Made (kg) / دہی مقدار',
+                    ),
+                  ],
+                ),
                 const SizedBox(height: 6),
                 bigButton(
                   'Add Yogurt Made / دہی بنی شامل کریں',
@@ -1743,15 +2156,16 @@ class ShopsTab extends StatelessWidget {
                   ),
                 ),
                 bigButton(
-                  'Add Expense / خرچہ شامل کریں',
+                  'Add General Expense / عام خرچہ',
                   Icons.money_off,
                   () => showEntryDialog(
                     context,
                     s,
                     date,
                     type: EType.expense,
-                    title: 'Expense / خرچہ',
+                    title: 'General Expense / عام خرچہ',
                     askAmount: true,
+                    expenseDest: 'general',
                   ),
                 ),
               ],
@@ -1833,7 +2247,7 @@ class KhataTab extends StatelessWidget {
                       decimal: true,
                     ),
                     decoration: const InputDecoration(
-                      labelText: 'Milk Quantity (kg) / دودھ مقدار',
+                      labelText: 'Daily Fixed Milk (kg) / روزانہ فکس دودھ',
                     ),
                     onChanged: (_) => setSt(() {}),
                   ),
@@ -1900,6 +2314,7 @@ class KhataTab extends StatelessWidget {
                     phone: phoneCtl.text.trim(),
                     rate: r,
                     openingBalance: parseNum(balCtl.text) ?? 0,
+                    dailyQty: q,
                   );
                   store.addCustomer(customer);
                   if (q > 0) {
@@ -1967,7 +2382,12 @@ class KhataTab extends StatelessWidget {
           const Text(
             'No customer yet. Add a new customer. / ابھی کوئی کسٹمر نہیں۔',
           ),
-        for (final c in s.customers)
+        for (final c
+            in ([...s.customers]..sort(
+              (a, b) => s
+                  .customerBalance(b.id, date)
+                  .compareTo(s.customerBalance(a.id, date)),
+            )))
           Card(
             child: ListTile(
               leading: CircleAvatar(
@@ -1988,7 +2408,8 @@ class KhataTab extends StatelessWidget {
                 'Rate / ریٹ ${c.rate.toStringAsFixed(0)} • ${c.phone}\n'
                 'Total Milk / کل دودھ: ${fmtKg(s.customerTotalMilk(c.id, date))} • '
                 '${fmtRs(s.customerTotalAmount(c.id, date))}\n'
-                'Paid / وصول: ${fmtRs(s.customerTotalPaid(c.id, date))}',
+                'Paid / وصول: ${fmtRs(s.customerTotalPaid(c.id, date))}'
+                '${c.dailyQty > 0 ? ' • Fixed ${fmtKg(c.dailyQty)}/day' : ''}${c.paused ? ' • PAUSED / چھٹی' : ''}',
               ),
               isThreeLine: true,
               trailing: Column(
@@ -2102,6 +2523,7 @@ class CustomerPage extends StatelessWidget {
                   customerId: customer.id,
                   askRate: true,
                   askSession: true,
+                  initialQty: customer.dailyQty,
                 ),
               ),
               bigButton(
@@ -2131,6 +2553,48 @@ class CustomerPage extends StatelessWidget {
                   askAmount: true,
                 ),
               ),
+              bigButton(
+                customer.paused
+                    ? 'Resume Customer / دوبارہ شروع'
+                    : 'Pause / Skip (Chhutti) / چھٹی',
+                Icons.pause_circle,
+                () => s.updateCustomer(
+                  Customer(
+                    id: customer.id,
+                    name: customer.name,
+                    phone: customer.phone,
+                    rate: customer.rate,
+                    openingBalance: customer.openingBalance,
+                    dailyQty: customer.dailyQty,
+                    paused: !customer.paused,
+                  ),
+                ),
+              ),
+              if (customer.phone.isNotEmpty) ...[
+                bigButton('Monthly Bill WhatsApp / مہینہ بل', Icons.receipt_long, () {
+                  final end = DateTime.tryParse(date) ?? DateTime.now();
+                  final from = dateKey(end.subtract(const Duration(days: 29)));
+                  final bill =
+                      'Mughal Dairy Milk - Monthly Bill\n'
+                      'Customer: ${customer.name}\nPeriod: $from to $date\n'
+                      'Milk / دودھ: ${fmtKg(s.customerRangeQty(customer.id, from, date))}\n'
+                      'Amount / رقم: ${fmtRs(s.customerRangeAmount(customer.id, from, date))}\n'
+                      'Paid / وصول: ${fmtRs(s.customerRangePaid(customer.id, from, date))}\n'
+                      'Balance Due / بقایا: ${fmtRs(s.customerBalance(customer.id, date))}';
+                  openWhatsApp(customer.phone, bill);
+                }),
+                bigButton(
+                  'Payment Reminder WhatsApp / ادائیگی یاد دہانی',
+                  Icons.notifications,
+                  () {
+                    openWhatsApp(
+                      customer.phone,
+                      'Assalam o Alaikum ${customer.name}, Mughal Dairy Milk ka baqaya '
+                      '${fmtRs(s.customerBalance(customer.id, date))} hai. Meharbani karke ada kar dein. Shukriya.',
+                    );
+                  },
+                ),
+              ],
               if (customer.phone.isNotEmpty)
                 bigButton('Send WhatsApp Bill / واٹس ایپ بل بھیجیں', Icons.chat, () {
                   final bill =

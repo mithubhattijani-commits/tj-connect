@@ -349,7 +349,10 @@ class AssistantParser {
     String rawText, {
     List<AssistantCustomer> customers = const [],
   }) {
-    final tokens = _tokenize(rawText);
+    // Jaani wake word hata do, baqi command parse karo.
+    final tokens = _tokenize(rawText)
+        .where((w) => w != 'jaani' && w != 'jani')
+        .toList();
     final normalized = tokens.join(' ');
     final warnings = <String>[];
     final missing = <String>[];
@@ -466,6 +469,11 @@ class AssistantParser {
     } else if (isChiller) {
       intent = AssistantIntent.unknown;
       missing.add('chillerDirection');
+    } else if (shop != null &&
+        hasAny({'aaya', 'pohnchaya', 'received'}) &&
+        !saleVerb) {
+      // "Jaani shop 1 subah 20 kilo doodh aaya" = shop received (chiller out)
+      intent = AssistantIntent.chillerOut;
     } else if (shop != null && (saleVerb || has('kilo') || has('doodh'))) {
       intent = AssistantIntent.shopSale;
     } else if (isFarm) {
@@ -614,6 +622,9 @@ class AssistantParser {
 
     // --- dest (chiller out) ---
     String? dest;
+    if (intent == AssistantIntent.expense) {
+      dest = shop != null ? 'shop$shop' : (isFarm ? 'farm' : 'general');
+    }
     if (intent == AssistantIntent.chillerOut) {
       if (shop != null) {
         dest = 'shop$shop';
@@ -838,6 +849,25 @@ class AssistantParser {
     'pohncha': 'pohnchaya',
     'pohnchaye': 'pohnchaya',
     'wastage': 'wastage',
+    'jaani': 'jaani',
+    'jani': 'jaani',
+    'shap': 'shop',
+    'shoppe': 'shop',
+    'chiler': 'chiller',
+    'chillar': 'chiller',
+    'doodhh': 'doodh',
+    'dhahi': 'dahi',
+    'dayhi': 'dahi',
+    'kharchaa': 'kharcha',
+    'kharca': 'kharcha',
+    'seel': 'sale',
+    'sel': 'sale',
+    'aayaa': 'aaya',
+    'aya': 'aaya',
+    'pohnchaa': 'pohnchaya',
+    'wanda': 'wanda',
+    'bijli': 'bijli',
+    'diesel': 'diesel',
   };
 
   static const _urduWords = <String, String>{
@@ -862,7 +892,8 @@ class AssistantParser {
     'خراب': 'kharab', 'ضائع': 'zaya', 'جمع': 'jama', 'آیا': 'aaya',
     'گئی': 'gayi', 'گیا': 'gaya', 'ہوا': 'hua', 'ہوئے': 'hue',
     'کرو': 'karo', 'بناؤ': 'banao', 'دکھاؤ': 'dikhao', 'بتاؤ': 'batao',
-    'ہفتہ': 'hafta', 'ہفتے': 'hafta',
+    'ہفتہ': 'hafta', 'ہفتے': 'hafta', 'جانی': 'jaani', 'شاپ': 'shop',
+    'ونڈا': 'wanda', 'بجلی': 'bijli', 'ڈیزل': 'diesel', 'مزدوری': 'labour',
     // Urdu number words
     'ایک': 'aik', 'دو': 'do', 'تین': 'teen', 'چار': 'char', 'پانچ': 'paanch',
     'چھ': 'chhe', 'سات': 'saat', 'آٹھ': 'aath', 'نو': 'nau', 'دس': 'das',

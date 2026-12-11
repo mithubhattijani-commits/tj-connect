@@ -43,11 +43,25 @@ String buildDailyReport(DairyStore store, String date) {
   // Shops
   for (final shop in [1, 2]) {
     b.writeln('Shop $shop:');
-    b.writeln('  Received / آیا: ${_kg(store.shopReceived(date, shop))}');
+    b.writeln(
+      '  Received / آیا: ${_kg(store.shopReceived(date, shop))} '
+      '(Morning ${_kg(store.shopReceivedSession(date, shop, 'subah'))}, '
+      'Afternoon ${_kg(store.shopReceivedSession(date, shop, 'dopahar'))}, '
+      'Evening ${_kg(store.shopReceivedSession(date, shop, 'shaam'))})',
+    );
     b.writeln('  Sold / سیل: ${_kg(store.shopSoldQty(date, shop))}');
+    final sr = store.shopRateBreakdown(date, shop);
+    for (final r in [165.0, 170.0, 180.0, 200.0]) {
+      if ((sr[r]?[0] ?? 0) > 0) {
+        b.writeln('    Rs ${_rate(r)}: ${_kg(sr[r]![0])} = ${_rs(sr[r]![1])}');
+      }
+    }
     b.writeln('  Remaining / بچا: ${_kg(store.shopRemaining(date, shop))}');
     b.writeln(
       '  Sale Amount / سیل رقم: ${_rs(store.shopSaleAmount(date, shop))}',
+    );
+    b.writeln(
+      '  Expenses / خرچے: ${_rs(store.expensesFor(date, dest: 'shop$shop'))}',
     );
   }
   b.writeln('');
@@ -132,8 +146,26 @@ String buildDailyReport(DairyStore store, String date) {
     'Total Cash Received / کل کیش وصول: ${_rs(store.totalCashReceived(date))}',
   );
 
-  // Kharcha + wastage
-  b.writeln('Expenses / خرچہ: ${_rs(store.expenses(date))}');
+  // Kharcha detail note+time, profit, cash closing
+  b.writeln(
+    'Expenses / خرچے: ${_rs(store.expenses(date))} '
+    '(Farm ${_rs(store.expensesFor(date, dest: 'farm'))}, '
+    'Shop1 ${_rs(store.expensesFor(date, dest: 'shop1'))}, '
+    'Shop2 ${_rs(store.expensesFor(date, dest: 'shop2'))}, '
+    'General ${_rs(store.expensesFor(date, dest: 'general'))})',
+  );
+  for (final e in store.expenseEntries(date)) {
+    final time = e.createdAt.length >= 16 ? e.createdAt.substring(11, 16) : '';
+    b.writeln('  [${e.dest ?? 'general'} $time] ${e.note}: ${_rs(e.total)}');
+  }
+  b.writeln('Profit / منافع: ${_rs(store.profit(date))}');
+  b.writeln(
+    'Cost per kg / فی کلو لاگت: Rs ${store.costPerKg(date).toStringAsFixed(1)}',
+  );
+  b.writeln('Cash Closing / کیش بند: ${_rs(store.cashClosing(date))}');
+  if (store.milkDifference(date).abs() > 0.5) {
+    b.writeln('Milk Difference / دودھ فرق: ${_kg(store.milkDifference(date))}');
+  }
   b.writeln(
     'Cash After Expenses / خرچے کے بعد کیش: '
     '${_rs(store.totalCashReceived(date) - store.expenses(date))}',
@@ -193,6 +225,8 @@ String buildRangeReport(DairyStore store, String today, int days) {
     )
     ..writeln('Total Sale / کل سیل: ${_rs(store.rangeSaleAmount(from, today))}')
     ..writeln('Credit (Udhaar) / ادھار: ${_rs(store.rangeUdhaar(from, today))}')
+    ..writeln('Expenses / خرچے: ${_rs(store.rangeExpenses(from, today))}')
+    ..writeln('Profit / منافع: ${_rs(store.rangeProfit(from, today))}')
     ..writeln('Total Balance Due / کل بقایا: ${_rs(store.totalDues(today))}');
   return b.toString().trimRight();
 }

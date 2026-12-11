@@ -32,6 +32,7 @@ class DairyEntry {
     this.session,
     this.milkUsed = 0,
     this.note = '',
+    this.createdAt = '',
   });
 
   final String id;
@@ -46,6 +47,7 @@ class DairyEntry {
   final String? session; // subah / dopahar / shaam
   final double milkUsed;
   final String note;
+  final String createdAt; // ISO time, kharcha/entry time note
 
   double get total => amount != 0 ? amount : qty * rate;
 
@@ -62,6 +64,7 @@ class DairyEntry {
     'session': session,
     'milkUsed': milkUsed,
     'note': note,
+    'createdAt': createdAt,
   };
 
   factory DairyEntry.fromJson(Map<String, dynamic> j) => DairyEntry(
@@ -77,6 +80,7 @@ class DairyEntry {
     session: j['session'] as String?,
     milkUsed: (j['milkUsed'] as num? ?? 0).toDouble(),
     note: j['note'] as String? ?? '',
+    createdAt: j['createdAt'] as String? ?? '',
   );
 }
 
@@ -87,12 +91,16 @@ class Customer {
     this.phone = '',
     this.rate = 180,
     this.openingBalance = 0,
+    this.dailyQty = 0,
+    this.paused = false,
   });
   final String id;
   final String name;
   final String phone;
   final double rate;
   final double openingBalance;
+  final double dailyQty; // rozana fixed quantity
+  final bool paused; // chhutti / pause
 
   Map<String, dynamic> toJson() => {
     'id': id,
@@ -100,6 +108,8 @@ class Customer {
     'phone': phone,
     'rate': rate,
     'openingBalance': openingBalance,
+    'dailyQty': dailyQty,
+    'paused': paused,
   };
   factory Customer.fromJson(Map<String, dynamic> j) => Customer(
     id: j['id'] as String,
@@ -107,6 +117,8 @@ class Customer {
     phone: j['phone'] as String? ?? '',
     rate: (j['rate'] as num? ?? 180).toDouble(),
     openingBalance: (j['openingBalance'] as num? ?? 0).toDouble(),
+    dailyQty: (j['dailyQty'] as num? ?? 0).toDouble(),
+    paused: j['paused'] as bool? ?? false,
   );
 }
 
@@ -122,6 +134,9 @@ class DairyStore extends ChangeNotifier {
       '923085270907'; // rozana daily report isi number par jati hai
   double defaultRate = 180;
   String? lastChillerClearDate;
+  double micX = -1;
+  double micY = -1;
+  List<String> rateHistory = [];
   bool loaded = false;
 
   Future<void> load() async {
@@ -148,6 +163,11 @@ class DairyStore extends ChangeNotifier {
         final rate = (j['defaultRate'] as num? ?? 180).toDouble();
         if (rate > 0) defaultRate = rate;
         lastChillerClearDate = j['lastChillerClearDate'] as String?;
+        micX = (j['micX'] as num? ?? -1).toDouble();
+        micY = (j['micY'] as num? ?? -1).toDouble();
+        rateHistory = (j['rateHistory'] as List? ?? [])
+            .map((e) => '$e')
+            .toList();
       }
     } catch (_) {
       // Kharab purana data app ko band na kare; khaali state se khule.
@@ -169,6 +189,9 @@ class DairyStore extends ChangeNotifier {
       'reportWhatsappNumber': reportWhatsappNumber,
       'defaultRate': defaultRate,
       'lastChillerClearDate': lastChillerClearDate,
+      'micX': micX,
+      'micY': micY,
+      'rateHistory': rateHistory,
     });
     // Writes queue mein: tez entries par purana snapshot naye ko na kaate.
     _saveChain = _saveChain
@@ -347,6 +370,7 @@ class DairyStore extends ChangeNotifier {
     'reportWhatsappNumber': reportWhatsappNumber,
     'defaultRate': defaultRate,
     'lastChillerClearDate': lastChillerClearDate,
+    'rateHistory': rateHistory,
   });
 
   /// Drive se chuni backup file restore kare; ghalat file par data na badle.
@@ -374,6 +398,7 @@ class DairyStore extends ChangeNotifier {
       final rate = (j['defaultRate'] as num? ?? 0).toDouble();
       if (rate > 0) defaultRate = rate;
       lastChillerClearDate = j['lastChillerClearDate'] as String?;
+      rateHistory = (j['rateHistory'] as List? ?? []).map((e) => '$e').toList();
       _save();
       return true;
     } catch (_) {
@@ -478,6 +503,94 @@ class DairyStore extends ChangeNotifier {
       _save();
     }
   }
+
+  void setMicPosition(double x, double y) {
+    micX = x;
+    micY = y;
+    _save();
+  }
+
+  void updateCustomer(Customer c) {
+    final i = customers.indexWhere((e) => e.id == c.id);
+    if (i < 0) return;
+    final old = customers[i];
+    if (old.rate != c.rate) {
+      rateHistory.add(
+        '${dateKey(DateTime.now())} ${c.name}: Rs ${old.rate.round()} -> Rs ${c.rate.round()}',
+      );
+    }
+    customers[i] = c;
+    _save();
+  }
+
+  double shopReceivedSession(String d, int shop, String session) => _sum(
+    onDate(d).where(
+      (e) =>
+          e.type == EType.chillerOut &&
+          e.dest == 'shop$shop' &&
+          e.session == session,
+    ),
+    (e) => e.qty,
+  );
+  Map<double, List<double>> shopRateBreakdown(String d, int shop) {
+    final m = <double, List<double>>{};
+    for (final e in onDate(
+      d,
+    ).where((e) => e.type == EType.shopSale && e.shop == shop)) {
+      final v = m.putIfAbsent(e.rate, () => [0, 0]);
+      v[0] += e.qty;
+      v[1] += e.total;
+    }
+    return m;
+  }
+
+  List<DairyEntry> expenseEntries(String d, {String? dest, int? shop}) =>
+      onDate(d)
+          .where(
+            (e) =>
+                e.type == EType.expense &&
+                (dest == null || e.dest == dest) &&
+                (shop == null || e.shop == shop),
+          )
+          .toList();
+  double expensesFor(String d, {String? dest, int? shop}) =>
+      _sum(expenseEntries(d, dest: dest, shop: shop), (e) => e.total);
+  double totalSaleAmount(String d) => cashSaleAmount(d) + khataSaleAmount(d);
+  double profit(String d) => totalSaleAmount(d) - expenses(d);
+  double costPerKg(String d) =>
+      farmTotal(d) > 0 ? expenses(d) / farmTotal(d) : 0;
+  double cashClosing(String d) => totalCashReceived(d) - expenses(d);
+
+  /// Farm doodh jo chiller mein enter nahi hua = leakage / hisab farq.
+  double milkDifference(String d) => farmTotal(d) - chillerIn(d);
+  double rangeExpenses(String from, String to) => _sum(
+    inRange(from, to).where((e) => e.type == EType.expense),
+    (e) => e.total,
+  );
+  double rangeProfit(String from, String to) =>
+      rangeSaleAmount(from, to) - rangeExpenses(from, to);
+  double customerRangeQty(String id, String from, String to) => _sum(
+    inRange(
+      from,
+      to,
+    ).where((e) => e.customerId == id && e.type == EType.khataSale),
+    (e) => e.qty,
+  );
+  double customerRangeAmount(String id, String from, String to) => _sum(
+    inRange(from, to).where(
+      (e) =>
+          e.customerId == id &&
+          (e.type == EType.khataSale || e.type == EType.dahiSale),
+    ),
+    (e) => e.total,
+  );
+  double customerRangePaid(String id, String from, String to) => _sum(
+    inRange(
+      from,
+      to,
+    ).where((e) => e.customerId == id && e.type == EType.payment),
+    (e) => e.total,
+  );
 
   double totalDues(String d) =>
       customers.fold(0.0, (a, c) => a + customerBalance(c.id, d));

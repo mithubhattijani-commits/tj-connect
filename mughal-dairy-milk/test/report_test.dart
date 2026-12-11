@@ -81,15 +81,16 @@ void main() {
     expect(
       r,
       contains(
-        'Shop 1:\n  Received / آیا: 40.0 kg\n  Sold / سیل: 30.0 kg\n'
-        '  Remaining / بچا: 23.0 kg\n  Sale Amount / سیل رقم: Rs 6600',
+        'Shop 1:\n  Received / آیا: 40.0 kg (Morning 0.0 kg, Afternoon 0.0 kg, Evening 0.0 kg)\n'
+        '  Sold / سیل: 30.0 kg\n    Rs 180: 20.0 kg = Rs 3600\n    Rs 200: 10.0 kg = Rs 2000\n  Remaining / بچا: 23.0 kg\n  Sale Amount / سیل رقم: Rs 6600',
       ),
     );
     // Shop 2: aaya 30, sale 25, bacha 5, raqam 2475+1700 = 4175
     expect(
       r,
       contains(
-        'Shop 2:\n  Received / آیا: 30.0 kg\n  Sold / سیل: 25.0 kg\n'
+        'Shop 2:\n  Received / آیا: 30.0 kg (Morning 0.0 kg, Afternoon 0.0 kg, Evening 0.0 kg)\n'
+        '  Sold / سیل: 25.0 kg\n    Rs 165: 15.0 kg = Rs 2475\n    Rs 170: 10.0 kg = Rs 1700\n'
         '  Remaining / بچا: 5.0 kg\n  Sale Amount / سیل رقم: Rs 4175',
       ),
     );
@@ -139,7 +140,7 @@ void main() {
     // Kul sale = cash sale 10775 + khata 2800
     expect(r, contains('Total Sale / Earning / کل سیل آمدنی: Rs 13575'));
     expect(r, contains('Total Cash Received / کل کیش وصول: Rs 12775'));
-    expect(r, contains('Expenses / خرچہ: Rs 1000'));
+    expect(r, contains('Expenses / خرچے: Rs 1000'));
     expect(r, contains('Cash After Expenses / خرچے کے بعد کیش: Rs 11775'));
     expect(r, contains('Wastage: 3.5 kg'));
   });

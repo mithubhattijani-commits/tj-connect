@@ -363,7 +363,7 @@ class _AssistantSheetState extends State<AssistantSheet>
                     const SizedBox(width: 8),
                     const Expanded(
                       child: Text(
-                        'Voice Assistant • Awaz Assistant',
+                        'Jaani • جانی',
                         style: TextStyle(
                           fontSize: 16,
                           fontWeight: FontWeight.w800,
@@ -398,7 +398,7 @@ class _AssistantSheetState extends State<AssistantSheet>
             _micCircle(active: false, onTap: _start),
             const SizedBox(height: 14),
             const Text(
-              'Tap to speak • Bolne ke liye dabayein',
+              'Jaani sun raha hai • جانی سن رہا ہے',
               textAlign: TextAlign.center,
               style: TextStyle(
                 fontSize: 17,
@@ -408,8 +408,8 @@ class _AssistantSheetState extends State<AssistantSheet>
             ),
             const SizedBox(height: 6),
             const Text(
-              'e.g. "Shop 1, 20 kg milk sold at 180"\n'
-              'Misal: "Dukaan 1, 20 kilo doodh 180 par bika"',
+              'Misal: "Jaani, shop 1 subah 20 kilo doodh aaya"\n'
+              '"جانی، دکان ۱ صبح ۲۰ کلو دودھ آیا"',
               textAlign: TextAlign.center,
               style: TextStyle(fontSize: 13, color: _kMuted, height: 1.4),
             ),
@@ -427,7 +427,7 @@ class _AssistantSheetState extends State<AssistantSheet>
             _waveBars(),
             const SizedBox(height: 10),
             const Text(
-              'Listening… • Sun raha hoon…',
+              'Jaani listening… • جانی سن رہا ہے…',
               style: TextStyle(
                 fontSize: 17,
                 fontWeight: FontWeight.w700,
@@ -460,7 +460,7 @@ class _AssistantSheetState extends State<AssistantSheet>
             CircularProgressIndicator(color: _kGreen),
             SizedBox(height: 16),
             Text(
-              'Understanding… • Samajh raha hoon…',
+              'Jaani understanding… • جانی سمجھ رہا ہے…',
               style: TextStyle(
                 fontSize: 17,
                 fontWeight: FontWeight.w700,
