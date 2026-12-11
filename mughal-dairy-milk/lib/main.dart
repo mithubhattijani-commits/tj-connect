@@ -13,6 +13,7 @@ import 'package:record/record.dart';
 
 import 'assistant_parser.dart';
 import 'assistant_ui.dart';
+import 'date_field.dart';
 import 'drive_sync.dart';
 import 'voice_service.dart';
 import 'report.dart';
@@ -396,12 +397,10 @@ class _HomeShellState extends State<HomeShell> {
     final cmd = parseVoice(text);
     pendingCommand = cmd;
     final lines = [
+      cmd.confirmation.title,
       ...cmd.confirmation.lines,
-      for (final w in cmd.warnings) 'Warning / تنبیہ: $w',
-      if (cmd.missingFields.isNotEmpty)
-        'Missing / کمی: ${cmd.missingFields.join(', ')}',
     ];
-    assistant.showConfirmation(transcript: text, summary: lines.join('\n'));
+    assistant.showConfirmation(transcript: text, summary: lines.join('\n'), canConfirm: cmd.isComplete || cmd.intent == AssistantIntent.report);
   }
 
   Future<void> startRecording() async {
@@ -1272,6 +1271,7 @@ Future<void> showEntryDialog(
   String dest = fixedDest ?? 'shop1';
   String expDest = expenseDest ?? (shop != null ? 'shop$shop' : 'farm');
   String? error;
+  String entryDate = date;
 
   await showDialog(
     context: context,
@@ -1285,6 +1285,11 @@ Future<void> showEntryDialog(
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
+                EntryDateField(
+                  date: entryDate,
+                  onChanged: (d) => setSt(() => entryDate = d),
+                ),
+                const SizedBox(height: 14),
                 if (askSession)
                   SegmentedButton<String>(
                     segments: const [
@@ -1501,7 +1506,7 @@ Future<void> showEntryDialog(
                 s.addEntry(
                   DairyEntry(
                     id: newId(),
-                    date: date,
+                    date: entryDate,
                     type: type,
                     qty: askAmount ? 0 : qty,
                     rate: askRate ? rate : 0,
@@ -2232,6 +2237,7 @@ class KhataTab extends StatelessWidget {
     final kgCtl = TextEditingController();
     final balCtl = TextEditingController(text: '0');
     String? error;
+    String entryDate = date;
     showDialog(
       context: context,
       builder: (ctx) => StatefulBuilder(
@@ -2244,6 +2250,11 @@ class KhataTab extends StatelessWidget {
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
+                  EntryDateField(
+                    date: entryDate,
+                    onChanged: (d) => setSt(() => entryDate = d),
+                  ),
+                  const SizedBox(height: 14),
                   TextField(
                     controller: nameCtl,
                     decoration: const InputDecoration(labelText: 'Name / نام'),
@@ -2358,7 +2369,7 @@ class KhataTab extends StatelessWidget {
                     store.addEntry(
                       DairyEntry(
                         id: newId(),
-                        date: date,
+                        date: entryDate,
                         type: EType.khataSale,
                         qty: q,
                         rate: r,

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import 'date_field.dart';
 import 'store.dart';
 
 /// Wanda (cattle feed) stock card: purchase, daily usage, low-stock alert.
@@ -344,6 +345,7 @@ class WandaCard extends StatelessWidget {
     final rateCtl = TextEditingController();
     final noteCtl = TextEditingController();
     String? error;
+    String entryDate = date;
     await showDialog<void>(
       context: context,
       builder: (ctx) => StatefulBuilder(
@@ -357,6 +359,11 @@ class WandaCard extends StatelessWidget {
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
+                  EntryDateField(
+                    date: entryDate,
+                    onChanged: (d) => setSt(() => entryDate = d),
+                  ),
+                  const SizedBox(height: 10),
                   TextField(
                     controller: kgCtl,
                     autofocus: true,
@@ -446,7 +453,7 @@ class WandaCard extends StatelessWidget {
                   store.addEntry(
                     DairyEntry(
                       id: id,
-                      date: date,
+                      date: entryDate,
                       type: EType.wandaIn,
                       qty: kg,
                       rate: rate,
@@ -460,7 +467,7 @@ class WandaCard extends StatelessWidget {
                   store.addEntry(
                     DairyEntry(
                       id: '$id-expense',
-                      date: date,
+                      date: entryDate,
                       type: EType.expense,
                       qty: kg,
                       rate: rate,
@@ -491,6 +498,7 @@ class WandaCard extends StatelessWidget {
     final kgCtl = TextEditingController();
     final noteCtl = TextEditingController();
     String? error;
+    String entryDate = date;
     await showDialog<void>(
       context: context,
       builder: (ctx) => StatefulBuilder(
@@ -504,6 +512,11 @@ class WandaCard extends StatelessWidget {
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
+                  EntryDateField(
+                    date: entryDate,
+                    onChanged: (d) => setSt(() => entryDate = d),
+                  ),
+                  const SizedBox(height: 10),
                   Text(
                     'Current stock / موجودہ اسٹاک: ${_kg(stock)}',
                     style: const TextStyle(
@@ -574,7 +587,7 @@ class WandaCard extends StatelessWidget {
                   store.addEntry(
                     DairyEntry(
                       id: _newId(),
-                      date: date,
+                      date: entryDate,
                       type: EType.wandaOut,
                       qty: kg,
                       dest: 'farm',

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import 'date_field.dart';
 import 'store.dart';
 
 // Staff / عملہ card. Contract (store.dart):
@@ -433,6 +434,7 @@ class StaffCard extends StatelessWidget {
   // ---------------- Attendance ----------------
 
   void _showAttendanceDialog(BuildContext context, Staff s) {
+    String entryDate = date;
     final current = _attendanceStatus(s.id);
     const options = <(String, double, String, IconData)>[
       ('present', 1, 'Present / حاضر', Icons.check_circle),
@@ -441,7 +443,8 @@ class StaffCard extends StatelessWidget {
     ];
     showDialog<void>(
       context: context,
-      builder: (ctx) => AlertDialog(
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setSt) => AlertDialog(
         title: Text(
           'Attendance / حاضری — ${s.name}',
           style: const TextStyle(color: _green, fontWeight: FontWeight.w800),
@@ -450,12 +453,9 @@ class StaffCard extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(
-              'Date / تاریخ: $date',
-              style: const TextStyle(
-                color: _muted,
-                fontWeight: FontWeight.w600,
-              ),
+            EntryDateField(
+              date: entryDate,
+              onChanged: (d) => setSt(() => entryDate = d),
             ),
             const SizedBox(height: 10),
             for (final (status, qty, label, icon) in options)
@@ -465,7 +465,7 @@ class StaffCard extends StatelessWidget {
                   width: double.infinity,
                   child: FilledButton.icon(
                     onPressed: () {
-                      _saveAttendance(s, status, qty);
+                      _saveAttendance(s, status, qty, entryDate);
                       Navigator.pop(ctx);
                       _snack(
                         context,
@@ -494,17 +494,18 @@ class StaffCard extends StatelessWidget {
             child: const Text('Cancel / منسوخ'),
           ),
         ],
+        ),
       ),
     );
   }
 
-  void _saveAttendance(Staff s, String status, double qty) {
+  void _saveAttendance(Staff s, String status, double qty, String entryDate) {
     // Ek date ki ek hi attendance: purani hata kar nayi lagao,
     // warna present days double ginay jayenge.
     final old = store.entries
         .where(
           (e) =>
-              e.date == date &&
+              e.date == entryDate &&
               e.type == EType.attendance &&
               e.customerId == s.id,
         )
@@ -516,7 +517,7 @@ class StaffCard extends StatelessWidget {
     store.addEntry(
       DairyEntry(
         id: _newId(),
-        date: date,
+        date: entryDate,
         type: EType.attendance,
         qty: qty,
         customerId: s.id,
@@ -537,6 +538,7 @@ class StaffCard extends StatelessWidget {
     final amountCtl = TextEditingController();
     final noteCtl = TextEditingController();
     String? error;
+    String entryDate = date;
     final title = isAdvance
         ? 'Advance / ایڈوانس دیں'
         : 'Salary Pay / تنخواہ دیں';
@@ -552,6 +554,11 @@ class StaffCard extends StatelessWidget {
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
+                EntryDateField(
+                  date: entryDate,
+                  onChanged: (d) => setSt(() => entryDate = d),
+                ),
+                const SizedBox(height: 14),
                 TextField(
                   controller: amountCtl,
                   autofocus: true,
@@ -603,7 +610,7 @@ class StaffCard extends StatelessWidget {
                 store.addEntry(
                   DairyEntry(
                     id: _newId(),
-                    date: date,
+                    date: entryDate,
                     type: isAdvance ? EType.staffAdvance : EType.staffSalary,
                     amount: amount,
                     customerId: s.id,
@@ -618,7 +625,7 @@ class StaffCard extends StatelessWidget {
                 store.addEntry(
                   DairyEntry(
                     id: _newId(),
-                    date: date,
+                    date: entryDate,
                     type: EType.expense,
                     amount: amount,
                     customerId: s.id,

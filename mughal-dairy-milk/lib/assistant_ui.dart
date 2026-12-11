@@ -47,6 +47,7 @@ class AssistantUiController extends ChangeNotifier {
   String _transcript = '';
   String _summary = '';
   String? _error;
+  bool canConfirm = true;
 
   AssistantState get state => _state;
   String get transcript => _transcript;
@@ -74,7 +75,8 @@ class AssistantUiController extends ChangeNotifier {
 
   /// Transcript + parsed summary dikha kar Confirm/Cancel maango.
   /// [summary] khaali ho to sirf transcript dikhega.
-  void showConfirmation({required String transcript, String summary = ''}) {
+  void showConfirmation({required String transcript, String summary = '', bool canConfirm = true}) {
+    this.canConfirm = canConfirm;
     _state = AssistantState.confirmation;
     _transcript = transcript.trim();
     _summary = summary.trim();
@@ -293,15 +295,22 @@ class _AssistantSheetState extends State<AssistantSheet>
   Future<void> _confirm() async {
     final typed = _text.text.trim();
     final value = typed.isNotEmpty ? typed : _c.transcript;
+    // Edit kiya ho ya entry adhoori ho to pehle nayi summary dikhao,
+    // seedha save kabhi nahi.
+    if (!_c.canConfirm || value != _c.transcript) {
+      if (widget.onTextSubmit != null) {
+        _c.setTranscribing();
+        await widget.onTextSubmit!(value);
+        return;
+      }
+    }
     _finish();
     await widget.onConfirm(value);
     _c.reset();
   }
 
   Future<void> _cancel() async {
-    final wasRecording = _c.isRecording;
     _finish();
-    if (wasRecording) await widget.onStopRecord();
     await widget.onCancel();
     _c.reset();
   }

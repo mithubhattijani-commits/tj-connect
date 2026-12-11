@@ -1,4 +1,7 @@
+import 'dart:convert';
+
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:mughal_dairy_milk/assistant_parser.dart';
 import 'package:mughal_dairy_milk/store.dart';
 
@@ -66,5 +69,38 @@ void main() {
     expect(empty.entries.length, 1);
     a.mergeRemote(empty.exportSyncJson());
     expect(a.entries.length, 1);
+  });
+
+  test('purana save data update ke baad mehfooz rehta hai', () async {
+    TestWidgetsFlutterBinding.ensureInitialized();
+    SharedPreferences.setMockInitialValues({
+      'mughal_dairy_v1': jsonEncode({
+        'entries': [
+          {
+            'id': 'old1',
+            'date': '2026-12-10',
+            'type': 'khataSale',
+            'qty': 5,
+            'rate': 170,
+            'customerId': 'c1',
+          },
+        ],
+        'customers': [
+          {'id': 'c1', 'name': 'Ahmed', 'rate': 170},
+        ],
+        'staff': [],
+        'whatsappNumber': '923090808180',
+        'reportWhatsappNumber': '923085270907',
+        'defaultRate': 180,
+      }),
+    });
+    final store = DairyStore();
+    await store.load();
+    expect(store.entries.length, 1);
+    expect(store.customers.single.name, 'Ahmed');
+    // Sync merge khaali cloud se purana data nahi urata.
+    store.mergeRemote(DairyStore().exportSyncJson());
+    expect(store.entries.length, 1);
+    expect(store.customers.length, 1);
   });
 }

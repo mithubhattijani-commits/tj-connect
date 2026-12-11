@@ -326,6 +326,8 @@ class AssistantCommand {
     'chillerDirection' => 'chiller mein dala ya nikala',
     'shopYaCustomer' => 'shop number ya customer ka naam',
     'intent' => 'kaam ki qisam',
+    'split' => 'aik waqt ki entry alag bolen',
+    'rateYaTotal' => 'rate hai ya kul raqam',
     _ => code,
   };
 
@@ -375,7 +377,8 @@ class AssistantParser {
     } else if (has('shaam') || has('raat')) {
       session = AssistantSession.shaam;
     }
-    final dateOffset = has('parso') ? -2 : (has('kal') ? -1 : 0);
+    var dateOffset = has('parso') ? -2 : (has('kal') ? -1 : 0);
+    if (has('nahi') && has('aaj')) dateOffset = 0;
 
     // --- numbers ---
     final spans = _numberSpans(tokens);
@@ -410,13 +413,24 @@ class AssistantParser {
       }
     }
     shopSpan?.used = true;
+    // "shop 1 nahi shop 2" mein pehla number miqdar na bane.
+    for (var i = 0; i < tokens.length; i++) {
+      if (_shopWords.contains(tokens[i]) || tokens[i] == 'number') {
+        for (final sp in spans) {
+          if (sp.start == i + 1 && (sp.value == 1 || sp.value == 2)) {
+            sp.used = true;
+            if (tokens[i] == 'number') shop = sp.value.toInt();
+          }
+        }
+      }
+    }
 
     // --- customer fuzzy match ---
     final match = _matchCustomer(tokens, customers);
     final customer = match.customer;
 
     // --- keyword groups ---
-    final isReportWord = hasAny({'report', 'hisab'});
+    final isReportWord = has('report') || (has('hisab') && !has('kilo'));
     final isExpenseWord = hasAny({'kharcha', 'expense'});
     final isDahi = has('dahi');
     final isChiller = has('chiller');
@@ -466,6 +480,8 @@ class AssistantParser {
                 !has('kilo') &&
                 !has('doodh')))) {
       intent = AssistantIntent.payment;
+    } else if (isChiller && chillerOutVerb && !saleVerb) {
+      intent = AssistantIntent.chillerOut;
     } else if (isDahi && hasAny({'banai', 'banaya', 'jamai', 'bani'})) {
       intent = AssistantIntent.dahiMade;
     } else if (isDahi && (saleVerb || shop != null || customer != null)) {
@@ -497,6 +513,9 @@ class AssistantParser {
       intent = AssistantIntent.shopSale;
     } else if (isFarm) {
       intent = AssistantIntent.farmMilk;
+    } else if (match.candidates.isNotEmpty &&
+        hasAny({'kilo', 'doodh', 'diya', 'di'})) {
+      intent = AssistantIntent.khataSale;
     } else if (isKhataWord ||
         (customer != null &&
             hasAny({'kilo', 'doodh', 'diya', 'di', 'becha'}))) {
@@ -574,6 +593,15 @@ class AssistantParser {
       }
       final qtyCandidates = [...qtySpans, ...bareSpans.where((s) => !s.used)]
         ..sort((a, b) => a.start.compareTo(b.start));
+      if (has('nahi')) {
+        final nahiIdx = tokens.indexOf('nahi');
+        final after = qtyCandidates.where((c) => c.start > nahiIdx).toList();
+        if (after.isNotEmpty) {
+          qtyCandidates
+            ..clear()
+            ..addAll(after);
+        }
+      }
       if (qtyCandidates.isNotEmpty) {
         if (intent == AssistantIntent.dahiMade && qtyCandidates.length > 1) {
           // Jo miqdar 'dahi' ke sab se qareeb hai wo dahi hai, doosri
@@ -653,7 +681,10 @@ class AssistantParser {
         dest = 'wastage';
       } else if (isDahi) {
         dest = 'dahi';
-      } else if (isKhataWord || customer != null) {
+      } else if (match.candidates.isNotEmpty &&
+        hasAny({'kilo', 'doodh', 'diya', 'di'})) {
+      intent = AssistantIntent.khataSale;
+    } else if (isKhataWord || customer != null) {
         dest = 'khata';
       }
     }
@@ -692,6 +723,18 @@ class AssistantParser {
       warnings.add('Miqdar ${qty.toInt()} kg bohat zyada lagti hai, check karein');
     }
 
+    final sessionWords = tokens
+        .where((t) => t == 'subah' || t == 'dopahar' || t == 'shaam')
+        .toSet();
+    if (sessionWords.length > 1) {
+      warnings.add('Do waqt bole gaye hain, aik aik karke entry karein');
+      missing.add('split');
+    }
+    if (rate != null && amount != null && qty != null && qty > 0 &&
+        (rate < 50 || rate > 500)) {
+      warnings.add('Rate hai ya kul raqam, pakka nahi');
+      missing.add('rateYaTotal');
+    }
     // --- missing fields ---
     switch (intent) {
       case AssistantIntent.farmMilk:
@@ -793,7 +836,7 @@ class AssistantParser {
         buf.writeCharCode(r);
       }
     }
-    s = buf.toString();
+    s = buf.toString().replaceAllMapped(RegExp(r'(\d),(\d{3})\b'), (m) => '${m[1]}${m[2]}');
     // Arabic-script variants -> Urdu forms
     s = s
         .replaceAll('ي', 'ی')
@@ -912,7 +955,9 @@ class AssistantParser {
     'khilaya': 'khilaya', 'khareeda': 'khareeda', 'liya': 'liya',
     'mangwaya': 'mangwaya', 'istemal': 'istemal',
     'saadhe': 'saadhe', 'sarhe': 'saadhe', 'paune': 'paune',
-    'sawa': 'sawa', 'gaya': 'gaya',
+    'sawa': 'sawa', 'gaya': 'gaya', 'vich': 'mein', 'paya': 'dala',
+    'ditta': 'diya', 'veeh': 'bees', 'chaar': 'char', 'dus': 'das',
+    'ikkis': 'ikkees', 'baais': 'baees', 'nahi': 'nahi', 'nahin': 'nahi',
   };
 
   static const _urduWords = <String, String>{
@@ -980,7 +1025,7 @@ class AssistantParser {
     'لیا': 'liya', 'خریدا': 'khareeda', 'کھلایا': 'khilaya',
     'استعمال': 'istemal', 'منگوایا': 'mangwaya', 'بھیج': 'bheja',
     'ڈال': 'dala', 'نکال': 'nikala', 'بیچ': 'becha', 'ساڑھے': 'saadhe',
-    'پونے': 'paune', 'سوا': 'sawa',
+    'پونے': 'paune', 'سوا': 'sawa', 'پوائنٹ': 'point', 'نہیں': 'nahi',
     'پاؤ': 'pao', 'صفر': 'sifar',
   };
 
