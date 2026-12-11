@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import 'date_field.dart';
+import 'motion.dart';
 import 'store.dart';
 
 /// Wanda (cattle feed) stock card: purchase, daily usage, low-stock alert.
@@ -42,194 +43,199 @@ class WandaCard extends StatelessWidget {
                 .toList()
               ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
 
-        return Card(
-          elevation: 2,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(16),
-            side: BorderSide(
-              color: low ? Colors.red.shade700 : _gold,
-              width: low ? 2 : 1,
+        return MotionIn(
+          child: Card(
+            elevation: 2,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(16),
+              side: BorderSide(
+                color: low ? Colors.red.shade700 : _gold,
+                width: low ? 2 : 1,
+              ),
             ),
-          ),
-          child: Padding(
-            padding: const EdgeInsets.all(14),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Row(
-                  children: [
-                    const Icon(Icons.grass, color: _green, size: 26),
-                    const SizedBox(width: 8),
-                    const Expanded(
-                      child: Text(
-                        'Wanda (Feed) / ونڈا',
-                        style: TextStyle(
-                          fontSize: 18,
-                          fontWeight: FontWeight.bold,
-                          color: _green,
+            child: Padding(
+              padding: const EdgeInsets.all(14),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    children: [
+                      const Icon(Icons.grass, color: _green, size: 26),
+                      const SizedBox(width: 8),
+                      const Expanded(
+                        child: Text(
+                          'Wanda (Feed) / ونڈا',
+                          style: TextStyle(
+                            fontSize: 18,
+                            fontWeight: FontWeight.bold,
+                            color: _green,
+                          ),
                         ),
                       ),
-                    ),
-                    IconButton(
-                      tooltip: 'Low-stock alert level / کم اسٹاک الرٹ',
-                      icon: const Icon(Icons.notifications_active_outlined),
-                      color: _green,
-                      onPressed: () => _thresholdDialog(context),
-                    ),
-                  ],
-                ),
-                if (low) ...[
-                  const SizedBox(height: 8),
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 12,
-                      vertical: 10,
-                    ),
-                    decoration: BoxDecoration(
-                      color: Colors.red.shade700,
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                    child: Row(
-                      children: [
-                        const Icon(Icons.warning_amber, color: Colors.white),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: Text(
-                            'Low Wanda Stock! Only ${_kg(stock)} left '
-                            '(alert at ${_kg(store.wandaLowKg)}). '
-                            'Buy more wanda.\n'
-                            'ونڈا کم ہے! صرف ${_kg(stock)} باقی ہے، '
-                            'مزید خریدیں۔',
-                            style: const TextStyle(
-                              color: Colors.white,
-                              fontWeight: FontWeight.bold,
+                      IconButton(
+                        tooltip: 'Low-stock alert level / کم اسٹاک الرٹ',
+                        icon: const Icon(Icons.notifications_active_outlined),
+                        color: _green,
+                        onPressed: () => _thresholdDialog(context),
+                      ),
+                    ],
+                  ),
+                  if (low) ...[
+                    const SizedBox(height: 8),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 10,
+                      ),
+                      decoration: BoxDecoration(
+                        color: Colors.red.shade700,
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      child: Row(
+                        children: [
+                          const Icon(Icons.warning_amber, color: Colors.white),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              'Low Wanda Stock! Only ${_kg(stock)} left '
+                              '(alert at ${_kg(store.wandaLowKg)}). '
+                              'Buy more wanda.\n'
+                              'ونڈا کم ہے! صرف ${_kg(stock)} باقی ہے، '
+                              'مزید خریدیں۔',
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontWeight: FontWeight.bold,
+                              ),
                             ),
                           ),
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
-                  ),
-                ],
-                const SizedBox(height: 10),
-                // Clickable stock box -> low-stock threshold edit.
-                InkWell(
-                  borderRadius: BorderRadius.circular(12),
-                  onTap: () => _thresholdDialog(context),
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 14,
-                      vertical: 12,
-                    ),
-                    decoration: BoxDecoration(
-                      color: _green,
-                      borderRadius: BorderRadius.circular(12),
-                      border: Border.all(color: _gold, width: 1.5),
-                    ),
-                    child: Row(
-                      children: [
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              const Text(
-                                'Wanda Stock / موجودہ اسٹاک',
-                                style: TextStyle(
-                                  color: Colors.white70,
-                                  fontWeight: FontWeight.w600,
+                  ],
+                  const SizedBox(height: 10),
+                  // Clickable stock box -> low-stock threshold edit.
+                  InkWell(
+                    borderRadius: BorderRadius.circular(12),
+                    onTap: () => _thresholdDialog(context),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 12,
+                      ),
+                      decoration: BoxDecoration(
+                        color: _green,
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(color: _gold, width: 1.5),
+                      ),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                const Text(
+                                  'Wanda Stock / موجودہ اسٹاک',
+                                  style: TextStyle(
+                                    color: Colors.white70,
+                                    fontWeight: FontWeight.w600,
+                                  ),
                                 ),
-                              ),
-                              Text(
-                                _kg(stock),
-                                style: const TextStyle(
-                                  color: Colors.white,
-                                  fontSize: 28,
-                                  fontWeight: FontWeight.bold,
+                                AnimatedValue(
+                                  _kg(stock),
+                                  style: const TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 28,
+                                    fontWeight: FontWeight.w900,
+                                  ),
                                 ),
-                              ),
-                              Text(
-                                'Alert at ${_kg(store.wandaLowKg)} • '
-                                'Tap to change / بدلنے کے لیے دبائیں',
-                                style: const TextStyle(
-                                  color: _gold,
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w600,
+                                Text(
+                                  'Alert at ${_kg(store.wandaLowKg)} • '
+                                  'Tap to change / بدلنے کے لیے دبائیں',
+                                  style: const TextStyle(
+                                    color: _gold,
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w600,
+                                  ),
                                 ),
-                              ),
-                            ],
+                              ],
+                            ),
                           ),
-                        ),
-                        const Icon(Icons.edit, color: _gold),
-                      ],
+                          const Icon(Icons.edit, color: _gold),
+                        ],
+                      ),
                     ),
                   ),
-                ),
-                const SizedBox(height: 10),
-                Row(
-                  children: [
-                    Expanded(
-                      child: _miniBox(
-                        'Today Purchase / آج خریداری',
-                        _kg(todayIn),
-                        Icons.add_shopping_cart,
-                      ),
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: _miniBox(
-                        'Today Usage / آج استعمال',
-                        _kg(todayOut),
-                        Icons.outbox_outlined,
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 12),
-                Row(
-                  children: [
-                    Expanded(
-                      child: FilledButton.icon(
-                        style: FilledButton.styleFrom(
-                          backgroundColor: _green,
-                          foregroundColor: Colors.white,
-                          padding: const EdgeInsets.symmetric(vertical: 14),
+                  const SizedBox(height: 10),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: _miniBox(
+                          'Today Purchase / آج خریداری',
+                          _kg(todayIn),
+                          Icons.add_shopping_cart,
                         ),
-                        onPressed: () => _purchaseDialog(context),
-                        icon: const Icon(Icons.add_shopping_cart),
-                        label: const Text('Purchase / خریداری'),
                       ),
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: OutlinedButton.icon(
-                        style: OutlinedButton.styleFrom(
-                          foregroundColor: _green,
-                          side: const BorderSide(color: _gold, width: 1.5),
-                          padding: const EdgeInsets.symmetric(vertical: 14),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: _miniBox(
+                          'Today Usage / آج استعمال',
+                          _kg(todayOut),
+                          Icons.outbox_outlined,
                         ),
-                        onPressed: () => _usageDialog(context),
-                        icon: const Icon(Icons.outbox_outlined),
-                        label: const Text('Usage / استعمال'),
                       ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: FilledButton.icon(
+                          style: FilledButton.styleFrom(
+                            backgroundColor: _green,
+                            foregroundColor: Colors.white,
+                            padding: const EdgeInsets.symmetric(vertical: 14),
+                          ),
+                          onPressed: () => _purchaseDialog(context),
+                          icon: const Icon(Icons.add_shopping_cart),
+                          label: const Text('Purchase / خریداری'),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: OutlinedButton.icon(
+                          style: OutlinedButton.styleFrom(
+                            foregroundColor: _green,
+                            side: const BorderSide(color: _gold, width: 1.5),
+                            padding: const EdgeInsets.symmetric(vertical: 14),
+                          ),
+                          onPressed: () => _usageDialog(context),
+                          icon: const Icon(Icons.outbox_outlined),
+                          label: const Text('Usage / استعمال'),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 14),
+                  const Text(
+                    "Today's Wanda Entries / آج کی انٹریز",
+                    style: TextStyle(
+                      fontWeight: FontWeight.bold,
+                      color: _green,
                     ),
-                  ],
-                ),
-                const SizedBox(height: 14),
-                const Text(
-                  "Today's Wanda Entries / آج کی انٹریز",
-                  style: TextStyle(fontWeight: FontWeight.bold, color: _green),
-                ),
-                const SizedBox(height: 6),
-                if (today.isEmpty)
-                  const Padding(
-                    padding: EdgeInsets.symmetric(vertical: 8),
-                    child: Text(
-                      'No wanda entry today / آج کوئی ونڈا انٹری نہیں',
-                      style: TextStyle(color: Colors.black54),
-                    ),
-                  )
-                else
-                  ...today.map((e) => _entryTile(context, e)),
-              ],
+                  ),
+                  const SizedBox(height: 6),
+                  if (today.isEmpty)
+                    const Padding(
+                      padding: EdgeInsets.symmetric(vertical: 8),
+                      child: Text(
+                        'No wanda entry today / آج کوئی ونڈا انٹری نہیں',
+                        style: TextStyle(color: Colors.black54),
+                      ),
+                    )
+                  else
+                    ...today.map((e) => _entryTile(context, e)),
+                ],
+              ),
             ),
           ),
         );
@@ -261,11 +267,11 @@ class WandaCard extends StatelessWidget {
                     fontWeight: FontWeight.w600,
                   ),
                 ),
-                Text(
+                AnimatedValue(
                   value,
                   style: const TextStyle(
                     fontSize: 16,
-                    fontWeight: FontWeight.bold,
+                    fontWeight: FontWeight.w900,
                     color: _green,
                   ),
                 ),
@@ -298,8 +304,10 @@ class WandaCard extends StatelessWidget {
           color: Colors.white,
         ),
       ),
-      title: Text(title, style: const TextStyle(fontWeight: FontWeight.w600)),
-      subtitle: sub.isEmpty ? null : Text(sub),
+      title: Text(title, style: const TextStyle(fontWeight: FontWeight.w900)),
+      subtitle: sub.isEmpty
+          ? null
+          : Text(sub, style: const TextStyle(fontWeight: FontWeight.w800)),
       trailing: IconButton(
         tooltip: 'Delete / حذف کریں',
         icon: const Icon(Icons.delete_outline, color: Colors.red),
@@ -520,7 +528,7 @@ class WandaCard extends StatelessWidget {
                   Text(
                     'Current stock / موجودہ اسٹاک: ${_kg(stock)}',
                     style: const TextStyle(
-                      fontWeight: FontWeight.w600,
+                      fontWeight: FontWeight.w900,
                       color: _green,
                     ),
                   ),

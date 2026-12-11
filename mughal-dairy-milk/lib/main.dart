@@ -14,6 +14,7 @@ import 'package:record/record.dart';
 import 'assistant_parser.dart';
 import 'assistant_ui.dart';
 import 'date_field.dart';
+import 'motion.dart';
 import 'drive_sync.dart';
 import 'voice_service.dart';
 import 'report.dart';
@@ -100,42 +101,44 @@ Widget metricRow(List<(String, String)> items, {List<VoidCallback?>? onTaps}) =>
       children: [
         for (var i = 0; i < items.length; i++)
           Expanded(
-            child: InkWell(
-              onTap: onTaps != null && i < onTaps.length ? onTaps[i] : null,
-              borderRadius: BorderRadius.circular(12),
-              child: Container(
-                margin: const EdgeInsets.symmetric(horizontal: 3),
-                padding: const EdgeInsets.symmetric(
-                  vertical: 10,
-                  horizontal: 6,
-                ),
-                decoration: BoxDecoration(
-                  color: kBg,
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(color: kBorder),
-                ),
-                child: Column(
-                  children: [
-                    FittedBox(
-                      fit: BoxFit.scaleDown,
-                      child: Text(
-                        items[i].$2,
-                        maxLines: 1,
-                        style: const TextStyle(
-                          fontSize: 16,
-                          fontWeight: FontWeight.w900,
-                          color: kGreen,
+            child: MotionIn(
+              index: i,
+              child: InkWell(
+                onTap: onTaps != null && i < onTaps.length ? onTaps[i] : null,
+                borderRadius: BorderRadius.circular(12),
+                child: Container(
+                  margin: const EdgeInsets.symmetric(horizontal: 3),
+                  padding: const EdgeInsets.symmetric(
+                    vertical: 10,
+                    horizontal: 6,
+                  ),
+                  decoration: BoxDecoration(
+                    color: kBg,
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: kBorder),
+                  ),
+                  child: Column(
+                    children: [
+                      FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: AnimatedValue(
+                          items[i].$2,
+                          style: const TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w900,
+                            color: kGreen,
+                          ),
                         ),
                       ),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      items[i].$1,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(fontSize: 12, color: kMuted),
-                    ),
-                  ],
+                      const SizedBox(height: 2),
+                      Text(
+                        items[i].$1,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(fontSize: 12, color: kMuted),
+                      ),
+                    ],
+                  ),
                 ),
               ),
             ),
@@ -299,16 +302,21 @@ class _DairyAppState extends State<DairyApp> {
           behavior: SnackBarBehavior.floating,
         ),
       ),
-      home: splash
-          ? const SplashScreen()
-          : AnimatedBuilder(
-              animation: store,
-              builder: (_, _) => store.loaded
-                  ? HomeShell(store: store)
-                  : const Scaffold(
-                      body: Center(child: CircularProgressIndicator()),
-                    ),
-            ),
+      home: AnimatedSwitcher(
+        duration: const Duration(milliseconds: 450),
+        switchInCurve: Curves.easeOutCubic,
+        switchOutCurve: Curves.easeInCubic,
+        child: splash
+            ? const SplashScreen(key: ValueKey('splash'))
+            : AnimatedBuilder(
+                animation: store,
+                builder: (_, _) => store.loaded
+                    ? HomeShell(store: store)
+                    : const Scaffold(
+                        body: Center(child: CircularProgressIndicator()),
+                      ),
+              ),
+      ),
     );
   }
 }
@@ -583,7 +591,13 @@ class _HomeShellState extends State<HomeShell> {
           TextButton.icon(
             onPressed: pickDate,
             icon: const Icon(Icons.calendar_month, color: kGold),
-            label: Text(d, style: const TextStyle(color: Colors.white)),
+            label: Text(
+              d,
+              style: const TextStyle(
+                color: Colors.white,
+                fontWeight: FontWeight.w800,
+              ),
+            ),
           ),
           IconButton(
             icon: const Icon(Icons.settings),
@@ -614,7 +628,10 @@ class _HomeShellState extends State<HomeShell> {
                       child: child,
                     ),
                   ),
-                  child: KeyedSubtree(key: ValueKey(tab), child: pages[tab]),
+                  child: KeyedSubtree(
+                    key: ValueKey('$tab-$d'),
+                    child: pages[tab],
+                  ),
                 ),
               ),
               Positioned(
@@ -695,6 +712,17 @@ Future<void> showChillerAlert(
   );
 }
 
+/// iPad par share sheet ko popover anchor chahiye, warna share fail/crash
+/// hota hai (TARGETED_DEVICE_FAMILY iPhone+iPad hai). Screen center anchor.
+Rect shareOriginOf(BuildContext context) {
+  final size = MediaQuery.sizeOf(context);
+  return Rect.fromCenter(
+    center: Offset(size.width / 2, size.height / 2),
+    width: 1,
+    height: 1,
+  );
+}
+
 Future<void> openWhatsApp(String number, [String text = '']) async {
   final clean = normalizePhone(number);
   if (clean.length < 10) return;
@@ -709,6 +737,7 @@ Future<void> openWhatsApp(String number, [String text = '']) async {
 }
 
 Future<void> exportDriveBackup(BuildContext context, DairyStore s) async {
+  final origin = shareOriginOf(context);
   try {
     final dir = await getTemporaryDirectory();
     final stamp = dateKey(DateTime.now());
@@ -719,6 +748,7 @@ Future<void> exportDriveBackup(BuildContext context, DairyStore s) async {
         files: [XFile(file.path, mimeType: 'application/json')],
         subject: 'Mughal Dairy Milk backup $stamp',
         text: 'Google Drive mein save karein: Mughal Dairy Milk saara record backup',
+        sharePositionOrigin: origin,
       ),
     );
   } catch (_) {
@@ -789,156 +819,164 @@ void showSettings(BuildContext context, DairyStore s) {
     context: context,
     builder: (_) => AlertDialog(
       title: const Text('Settings'),
-      content: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          TextField(
-            controller: numCtl,
-            keyboardType: TextInputType.phone,
-            decoration: const InputDecoration(
-              labelText: 'WhatsApp Number 1 / واٹس ایپ نمبر 1 (923...)',
-            ),
-          ),
-          const SizedBox(height: 14),
-          TextField(
-            controller: reportNumCtl,
-            keyboardType: TextInputType.phone,
-            decoration: const InputDecoration(
-              labelText:
-                  'Daily Report WhatsApp / روزانہ رپورٹ واٹس ایپ (923...)',
-            ),
-          ),
-          const SizedBox(height: 14),
-          TextField(
-            controller: rateCtl,
-            keyboardType: TextInputType.number,
-            decoration: const InputDecoration(
-              labelText: 'Default Rate Rs/kg / بنیادی ریٹ',
-            ),
-          ),
-          const SizedBox(height: 14),
-          AnimatedBuilder(
-            animation: s,
-            builder: (_, _) => Text(
-              s.syncStatus,
-              style: const TextStyle(
-                color: kGreen,
-                fontWeight: FontWeight.w800,
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextField(
+              controller: numCtl,
+              keyboardType: TextInputType.phone,
+              decoration: const InputDecoration(
+                labelText: 'WhatsApp Number 1 / واٹس ایپ نمبر 1 (923...)',
               ),
             ),
-          ),
-          const SizedBox(height: 8),
-          OutlinedButton.icon(
-            onPressed: () async {
-              final ok = await DairySync.syncNow();
-              if (context.mounted) {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  SnackBar(
-                    content: Text(
-                      ok
-                          ? 'Sync ho gaya / سنک ہو گیا'
-                          : 'Internet check karein / انٹرنیٹ دیکھیں',
-                    ),
-                  ),
-                );
-              }
-            },
-            icon: const Icon(Icons.sync),
-            label: const Text('Sync Now — Sab Mobiles / ابھی سنک کریں'),
-          ),
-          const SizedBox(height: 8),
-          OutlinedButton.icon(
-            onPressed: () async {
-              Navigator.pop(context);
-              final ok = await DriveSync.connectAndSync(s);
-              if (context.mounted) {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  SnackBar(
-                    content: Text(
-                      ok
-                          ? 'Google Drive auto-save is ON / گوگل ڈرائیو آٹو سیو آن ہے'
-                          : 'Google Drive could not connect / گوگل ڈرائیو کنیکٹ نہیں ہوا',
-                    ),
-                  ),
-                );
-              }
-            },
-            icon: const Icon(Icons.cloud_sync),
-            label: const Text(
-              'Turn ON Google Drive Auto-save / آٹو سیو آن کریں',
+            const SizedBox(height: 14),
+            TextField(
+              controller: reportNumCtl,
+              keyboardType: TextInputType.phone,
+              decoration: const InputDecoration(
+                labelText:
+                    'Daily Report WhatsApp / روزانہ رپورٹ واٹس ایپ (923...)',
+              ),
             ),
-          ),
-          const SizedBox(height: 8),
-          OutlinedButton.icon(
-            onPressed: () async {
-              Navigator.pop(context);
-              await exportDriveBackup(context, s);
-            },
-            icon: const Icon(Icons.cloud_upload),
-            label: const Text('Export Google Drive Backup / بیک اپ بھیجیں'),
-          ),
-          const SizedBox(height: 8),
-          OutlinedButton.icon(
-            onPressed: () async {
-              Navigator.pop(context);
-              await restoreDriveBackup(context, s);
-            },
-            icon: const Icon(Icons.cloud_download),
-            label: const Text('Restore from Google Drive / بحال کریں'),
-          ),
-          const SizedBox(height: 8),
-          OutlinedButton.icon(
-            onPressed: () async {
-              Navigator.pop(context);
-              try {
-                await VoiceService.ensureModel();
+            const SizedBox(height: 14),
+            TextField(
+              controller: rateCtl,
+              keyboardType: TextInputType.number,
+              decoration: const InputDecoration(
+                labelText: 'Default Rate Rs/kg / بنیادی ریٹ',
+              ),
+            ),
+            const SizedBox(height: 14),
+            AnimatedBuilder(
+              animation: s,
+              builder: (_, _) => Text(
+                s.syncStatus,
+                style: const TextStyle(
+                  color: kGreen,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+            ),
+            const SizedBox(height: 8),
+            OutlinedButton.icon(
+              onPressed: () async {
+                final ok = await DairySync.syncNow();
                 if (context.mounted) {
                   ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(content: Text('Jaani ready / جانی تیار ہے')),
-                  );
-                }
-              } catch (_) {
-                if (context.mounted) {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(
+                    SnackBar(
                       content: Text(
-                        'Voice model download failed / ماڈل ڈاؤن لوڈ نہیں ہوا',
+                        ok
+                            ? 'Sync ho gaya / سنک ہو گیا'
+                            : 'Internet check karein / انٹرنیٹ دیکھیں',
                       ),
                     ),
                   );
                 }
-              }
-            },
-            icon: const Icon(Icons.mic),
-            label: const Text(
-              'Jaani Urdu Voice Model (135 MB) / جانی اردو ماڈل',
+              },
+              icon: const Icon(Icons.sync),
+              label: const Text('Sync Now — Sab Mobiles / ابھی سنک کریں'),
             ),
-          ),
-          const SizedBox(height: 6),
-          const Text(
-            VoiceService.attribution,
-            style: TextStyle(color: kMuted, fontSize: 11),
-          ),
-          const SizedBox(height: 8),
-          OutlinedButton.icon(
-            onPressed: () {
-              Navigator.pop(context);
-              UpdateService.checkAndShow(context, manual: true);
-            },
-            icon: const Icon(Icons.system_update),
-            label: const Text('Check for Updates / اپڈیٹ دیکھیں'),
-          ),
-          const SizedBox(height: 6),
-          if (s.rateHistory.isNotEmpty)
-            Text(
-              'Rate History: ${s.rateHistory.last}',
-              style: const TextStyle(color: kMuted, fontSize: 11),
+            const SizedBox(height: 8),
+            OutlinedButton.icon(
+              onPressed: () async {
+                Navigator.pop(context);
+                final ok = await DriveSync.connectAndSync(s);
+                if (context.mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(
+                      content: Text(
+                        ok
+                            ? 'Google Drive auto-save is ON / گوگل ڈرائیو آٹو سیو آن ہے'
+                            : 'Google Drive could not connect / گوگل ڈرائیو کنیکٹ نہیں ہوا',
+                      ),
+                    ),
+                  );
+                }
+              },
+              icon: const Icon(Icons.cloud_sync),
+              label: const Text(
+                'Turn ON Google Drive Auto-save / آٹو سیو آن کریں',
+              ),
             ),
-          const Text(
-            'Version $kAppVersionName  •  App Developed By Jaani',
-            style: TextStyle(color: kMuted, fontSize: 12),
-          ),
-        ],
+            const SizedBox(height: 8),
+            OutlinedButton.icon(
+              onPressed: () async {
+                Navigator.pop(context);
+                await exportDriveBackup(context, s);
+              },
+              icon: const Icon(Icons.cloud_upload),
+              label: const Text('Export Google Drive Backup / بیک اپ بھیجیں'),
+            ),
+            const SizedBox(height: 8),
+            OutlinedButton.icon(
+              onPressed: () async {
+                Navigator.pop(context);
+                await restoreDriveBackup(context, s);
+              },
+              icon: const Icon(Icons.cloud_download),
+              label: const Text('Restore from Google Drive / بحال کریں'),
+            ),
+            const SizedBox(height: 8),
+            OutlinedButton.icon(
+              onPressed: () async {
+                Navigator.pop(context);
+                try {
+                  await VoiceService.ensureModel();
+                  if (context.mounted) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(
+                        content: Text('Jaani ready / جانی تیار ہے'),
+                      ),
+                    );
+                  }
+                } catch (_) {
+                  if (context.mounted) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(
+                        content: Text(
+                          'Voice model download failed / ماڈل ڈاؤن لوڈ نہیں ہوا',
+                        ),
+                      ),
+                    );
+                  }
+                }
+              },
+              icon: const Icon(Icons.mic),
+              label: const Text(
+                'Jaani Urdu Voice Model (135 MB) / جانی اردو ماڈل',
+              ),
+            ),
+            const SizedBox(height: 6),
+            const Text(
+              VoiceService.attribution,
+              style: TextStyle(color: kMuted, fontSize: 11),
+            ),
+            const SizedBox(height: 8),
+            OutlinedButton.icon(
+              onPressed: () {
+                Navigator.pop(context);
+                UpdateService.checkAndShow(context, manual: true);
+              },
+              icon: const Icon(Icons.system_update),
+              label: const Text('Check for Updates / اپڈیٹ دیکھیں'),
+            ),
+            const SizedBox(height: 6),
+            if (s.rateHistory.isNotEmpty)
+              Text(
+                'Rate History: ${s.rateHistory.last}',
+                style: const TextStyle(color: kMuted, fontSize: 11),
+              ),
+            const Text(
+              'Version $kAppVersionName  •  App Developed By Jaani',
+              style: TextStyle(
+                color: kGreen,
+                fontSize: 13,
+                fontWeight: FontWeight.w900,
+              ),
+            ),
+          ],
+        ),
       ),
       actions: [
         TextButton(
@@ -980,48 +1018,49 @@ Widget statCard(
   String value,
   IconData icon, {
   VoidCallback? onTap,
-}) => Card(
-  margin: EdgeInsets.zero,
-  clipBehavior: Clip.antiAlias,
-  child: InkWell(
-    onTap: onTap,
-    borderRadius: BorderRadius.circular(16),
-    child: Padding(
-      padding: const EdgeInsets.all(12),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          Container(
-            padding: const EdgeInsets.all(7),
-            decoration: BoxDecoration(
-              color: kGoldSoft,
-              borderRadius: BorderRadius.circular(10),
+}) => MotionIn(
+  child: Card(
+    margin: EdgeInsets.zero,
+    clipBehavior: Clip.antiAlias,
+    child: InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(16),
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Container(
+              padding: const EdgeInsets.all(7),
+              decoration: BoxDecoration(
+                color: kGoldSoft,
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: Icon(icon, color: kGreen, size: 19),
             ),
-            child: Icon(icon, color: kGreen, size: 19),
-          ),
-          const SizedBox(height: 8),
-          FittedBox(
-            fit: BoxFit.scaleDown,
-            alignment: Alignment.centerLeft,
-            child: Text(
-              value,
-              maxLines: 1,
-              style: const TextStyle(
-                fontSize: 20,
-                fontWeight: FontWeight.w900,
-                color: kGreen,
+            const SizedBox(height: 8),
+            FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: Alignment.centerLeft,
+              child: AnimatedValue(
+                value,
+                style: const TextStyle(
+                  fontSize: 20,
+                  fontWeight: FontWeight.w900,
+                  color: kGreen,
+                ),
               ),
             ),
-          ),
-          const SizedBox(height: 2),
-          Text(
-            title,
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
-            style: const TextStyle(color: kMuted, fontSize: 13),
-          ),
-        ],
+            const SizedBox(height: 2),
+            Text(
+              title,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(color: kMuted, fontSize: 13),
+            ),
+          ],
+        ),
       ),
     ),
   ),
@@ -1156,12 +1195,16 @@ class DashboardTab extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text('Total Sale / کل سیل: ${fmtRs(s.totalSaleAmount(date))}'),
+                Text(
+                  'Total Sale / کل سیل: ${fmtRs(s.totalSaleAmount(date))}',
+                  style: const TextStyle(fontWeight: FontWeight.w800),
+                ),
                 Text(
                   'Expenses / خرچے: ${fmtRs(s.expenses(date))} '
                   '(Farm ${fmtRs(s.expensesFor(date, dest: 'farm'))}, '
                   'Shop1 ${fmtRs(s.expensesFor(date, dest: 'shop1'))}, '
                   'Shop2 ${fmtRs(s.expensesFor(date, dest: 'shop2'))})',
+                  style: const TextStyle(fontWeight: FontWeight.w800),
                 ),
                 Text(
                   'Profit / منافع: ${fmtRs(s.profit(date))} • '
@@ -1171,7 +1214,10 @@ class DashboardTab extends StatelessWidget {
                     color: kGreen,
                   ),
                 ),
-                Text('Cash Closing / کیش بند: ${fmtRs(s.cashClosing(date))}'),
+                Text(
+                  'Cash Closing / کیش بند: ${fmtRs(s.cashClosing(date))}',
+                  style: const TextStyle(fontWeight: FontWeight.w800),
+                ),
                 if (s.milkDifference(date).abs() > 0.5)
                   Text(
                     'Milk Difference / دودھ فرق: ${fmtKg(s.milkDifference(date))} — check karein',
@@ -1202,7 +1248,9 @@ class DashboardTab extends StatelessWidget {
                           Expanded(
                             child: Column(
                               children: [
-                                Container(
+                                AnimatedContainer(
+                                  duration: const Duration(milliseconds: 550),
+                                  curve: Curves.easeOutCubic,
                                   height: 8 + 56 * (vals[i] / maxV),
                                   margin: const EdgeInsets.symmetric(
                                     horizontal: 3,
@@ -1399,7 +1447,10 @@ Future<void> showEntryDialog(
                     children: [
                       for (final r in [160, 165, 170, 180, 200])
                         ChoiceChip(
-                          label: Text('$r'),
+                          label: Text(
+                            '$r',
+                            style: const TextStyle(fontWeight: FontWeight.w900),
+                          ),
                           selected: rate == r.toDouble(),
                           onSelected: (_) => setSt(() => rateCtl.text = '$r'),
                         ),
@@ -1620,30 +1671,36 @@ Widget entryList(DairyStore s, List<DairyEntry> list) {
   }
   return Column(
     children: [
-      for (final e in list.reversed)
-        Card(
-          child: ListTile(
-            title: Text(entryTitle(s, e)),
-            subtitle: Text(
-              [
-                if (e.note.isNotEmpty) e.note,
-                if (e.createdAt.length >= 16) e.createdAt.substring(11, 16),
-              ].join(' • '),
-            ),
-            trailing: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  e.type == EType.payment || e.type == EType.expense
-                      ? fmtRs(e.total)
-                      : '${fmtKg(e.qty)}${e.rate > 0 ? ' • ${fmtRs(e.total)}' : ''}',
-                  style: const TextStyle(fontWeight: FontWeight.bold),
-                ),
-                IconButton(
-                  icon: const Icon(Icons.delete_outline),
-                  onPressed: () => s.deleteEntry(e.id),
-                ),
-              ],
+      for (final (i, e) in list.reversed.indexed)
+        MotionIn(
+          index: i,
+          child: Card(
+            child: ListTile(
+              title: Text(
+                entryTitle(s, e),
+                style: const TextStyle(fontWeight: FontWeight.w800),
+              ),
+              subtitle: Text(
+                [
+                  if (e.note.isNotEmpty) e.note,
+                  if (e.createdAt.length >= 16) e.createdAt.substring(11, 16),
+                ].join(' • '),
+              ),
+              trailing: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    e.type == EType.payment || e.type == EType.expense
+                        ? fmtRs(e.total)
+                        : '${fmtKg(e.qty)}${e.rate > 0 ? ' • ${fmtRs(e.total)}' : ''}',
+                    style: const TextStyle(fontWeight: FontWeight.w900),
+                  ),
+                  IconButton(
+                    icon: const Icon(Icons.delete_outline),
+                    onPressed: () => s.deleteEntry(e.id),
+                  ),
+                ],
+              ),
             ),
           ),
         ),
@@ -1651,14 +1708,16 @@ Widget entryList(DairyStore s, List<DairyEntry> list) {
   );
 }
 
-Widget bigButton(String label, IconData icon, VoidCallback onTap) => Padding(
-  padding: const EdgeInsets.symmetric(vertical: 4),
-  child: SizedBox(
-    width: double.infinity,
-    child: FilledButton.icon(
-      onPressed: onTap,
-      icon: Icon(icon, size: 20),
-      label: Text(label),
+Widget bigButton(String label, IconData icon, VoidCallback onTap) => MotionIn(
+  child: Padding(
+    padding: const EdgeInsets.symmetric(vertical: 4),
+    child: SizedBox(
+      width: double.infinity,
+      child: FilledButton.icon(
+        onPressed: onTap,
+        icon: Icon(icon, size: 20),
+        label: Text(label),
+      ),
     ),
   ),
 );
@@ -1687,7 +1746,10 @@ Widget expenseSection(
         ListTile(
           dense: true,
           leading: const Icon(Icons.money_off, color: kGold),
-          title: Text('${e.note} • ${fmtRs(e.total)}'),
+          title: Text(
+            '${e.note} • ${fmtRs(e.total)}',
+            style: const TextStyle(fontWeight: FontWeight.w800),
+          ),
           subtitle: Text('Time / وقت: ${entryTime(e)}'),
           trailing: IconButton(
             icon: const Icon(Icons.delete_outline),
@@ -2325,7 +2387,10 @@ class KhataTab extends StatelessWidget {
                     children: [
                       for (final r in [160, 165, 170, 180])
                         ChoiceChip(
-                          label: Text('$r'),
+                          label: Text(
+                            '$r',
+                            style: const TextStyle(fontWeight: FontWeight.w900),
+                          ),
                           selected: rate == r.toDouble(),
                           onSelected: (_) => setSt(() => rateCtl.text = '$r'),
                         ),
@@ -2501,6 +2566,7 @@ class KhataTab extends StatelessWidget {
                 '${fmtRs(s.customerTotalAmount(c.id, date))}\n'
                 'Paid / وصول: ${fmtRs(s.customerTotalPaid(c.id, date))}'
                 '${c.dailyQty > 0 ? ' • Fixed ${fmtKg(c.dailyQty)}/day' : ''}${c.paused ? ' • PAUSED / چھٹی' : ''}',
+                style: const TextStyle(fontWeight: FontWeight.w700),
               ),
               isThreeLine: true,
               trailing: Column(
@@ -2519,7 +2585,7 @@ class KhataTab extends StatelessWidget {
                     fmtRs(s.customerBalance(c.id, date)),
                     style: const TextStyle(
                       fontSize: 15,
-                      fontWeight: FontWeight.bold,
+                      fontWeight: FontWeight.w900,
                     ),
                   ),
                 ],
@@ -2581,14 +2647,17 @@ class CustomerPage extends StatelessWidget {
                       const SizedBox(height: 6),
                       Text(
                         'Rate / ریٹ: Rs ${customer.rate.toStringAsFixed(0)}/kg',
+                        style: const TextStyle(fontWeight: FontWeight.w800),
                       ),
                       Text(
                         'Total Amount / کل رقم: '
                         '${fmtRs(s.customerTotalAmount(customer.id, date))}',
+                        style: const TextStyle(fontWeight: FontWeight.w800),
                       ),
                       Text(
                         'Paid / وصول: '
                         '${fmtRs(s.customerTotalPaid(customer.id, date))}',
+                        style: const TextStyle(fontWeight: FontWeight.w800),
                       ),
                       Text(
                         'Balance Due / بقایا: '
@@ -2707,7 +2776,7 @@ class CustomerPage extends StatelessWidget {
                           e.type == EType.payment
                               ? '- ${fmtRs(e.total)}'
                               : '${fmtKg(e.qty)} • ${fmtRs(e.total)}',
-                          style: const TextStyle(fontWeight: FontWeight.bold),
+                          style: const TextStyle(fontWeight: FontWeight.w900),
                         ),
                         IconButton(
                           icon: const Icon(Icons.delete_outline),
@@ -2765,6 +2834,7 @@ class _ReportTabState extends State<ReportTab> {
   }
 
   Future<void> shareJpg() async {
+    final origin = shareOriginOf(context);
     try {
       final file = await makeJpgFile();
       if (file == null) return jpgError();
@@ -2772,6 +2842,7 @@ class _ReportTabState extends State<ReportTab> {
         ShareParams(
           files: [XFile(file.path, mimeType: 'image/jpeg')],
           text: 'Mughal Dairy Milk daily report ${widget.date}',
+          sharePositionOrigin: origin,
         ),
       );
     } catch (_) {
@@ -2781,6 +2852,7 @@ class _ReportTabState extends State<ReportTab> {
 
   /// Ek click: JPG seedha report number ki WhatsApp chat mein attach ho jaye.
   Future<void> sendJpgWhatsApp() async {
+    final origin = shareOriginOf(context);
     try {
       final file = await makeJpgFile();
       if (file == null) return jpgError();
@@ -2799,6 +2871,7 @@ class _ReportTabState extends State<ReportTab> {
           ShareParams(
             files: [XFile(file.path, mimeType: 'image/jpeg')],
             text: 'Mughal Dairy Milk daily report ${widget.date}',
+            sharePositionOrigin: origin,
           ),
         );
       }
@@ -2834,6 +2907,7 @@ class _ReportTabState extends State<ReportTab> {
                       fontSize: 15,
                       height: 1.5,
                       color: kInk,
+                      fontWeight: FontWeight.w700,
                     ),
                   ),
                 ),
@@ -2862,7 +2936,12 @@ class _ReportTabState extends State<ReportTab> {
         bigButton(
           'Share Report Text / رپورٹ شیئر کریں',
           Icons.share,
-          () => SharePlus.instance.share(ShareParams(text: text)),
+          () => SharePlus.instance.share(
+            ShareParams(
+              text: text,
+              sharePositionOrigin: shareOriginOf(context),
+            ),
+          ),
         ),
         bigButton('Copy Report / رپورٹ کاپی کریں', Icons.copy, () async {
           await Clipboard.setData(ClipboardData(text: text));

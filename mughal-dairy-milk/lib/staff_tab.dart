@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import 'date_field.dart';
+import 'motion.dart';
 import 'store.dart';
 
 // Staff / عملہ card. Contract (store.dart):
@@ -49,63 +50,65 @@ class StaffCard extends StatelessWidget {
       0,
       (a, s) => a + store.staffBalance(s.id, month),
     );
-    return Card(
-      margin: EdgeInsets.zero,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(16),
-        side: const BorderSide(color: _border),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.all(14),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                const Icon(Icons.groups, color: _gold, size: 26),
-                const SizedBox(width: 8),
-                const Expanded(
-                  child: Text(
-                    'Staff / عملہ',
-                    style: TextStyle(
-                      fontSize: 18,
-                      fontWeight: FontWeight.w800,
-                      color: _green,
+    return MotionIn(
+      child: Card(
+        margin: EdgeInsets.zero,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(16),
+          side: const BorderSide(color: _border),
+        ),
+        child: Padding(
+          padding: const EdgeInsets.all(14),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  const Icon(Icons.groups, color: _gold, size: 26),
+                  const SizedBox(width: 8),
+                  const Expanded(
+                    child: Text(
+                      'Staff / عملہ',
+                      style: TextStyle(
+                        fontSize: 18,
+                        fontWeight: FontWeight.w800,
+                        color: _green,
+                      ),
                     ),
                   ),
-                ),
-                FilledButton.icon(
-                  onPressed: () => _showStaffDialog(context),
-                  style: FilledButton.styleFrom(
-                    backgroundColor: _green,
-                    foregroundColor: Colors.white,
+                  FilledButton.icon(
+                    onPressed: () => _showStaffDialog(context),
+                    style: FilledButton.styleFrom(
+                      backgroundColor: _green,
+                      foregroundColor: Colors.white,
+                    ),
+                    icon: const Icon(Icons.person_add, size: 18, color: _gold),
+                    label: const Text('Add Staff / عملہ شامل کریں'),
                   ),
-                  icon: const Icon(Icons.person_add, size: 18, color: _gold),
-                  label: const Text('Add Staff / عملہ شامل کریں'),
+                ],
+              ),
+              const SizedBox(height: 4),
+              Text(
+                'Month / مہینہ: $month  •  '
+                'Total Balance / کل بقایا: ${_rs(totalBalance)}',
+                style: const TextStyle(
+                  color: _green,
+                  fontWeight: FontWeight.w900,
                 ),
-              ],
-            ),
-            const SizedBox(height: 4),
-            Text(
-              'Month / مہینہ: $month  •  '
-              'Total Balance / کل بقایا: ${_rs(totalBalance)}',
-              style: const TextStyle(
-                color: _muted,
-                fontWeight: FontWeight.w600,
               ),
-            ),
-            const SizedBox(height: 10),
-            if (store.staff.isEmpty)
-              const Text(
-                'No staff yet. Add a staff member. / '
-                'ابھی کوئی عملہ نہیں۔ نیا عملہ شامل کریں۔',
-                style: TextStyle(color: _muted),
-              ),
-            for (final s in store.staff) ...[
-              _staffBox(context, s, month),
               const SizedBox(height: 10),
+              if (store.staff.isEmpty)
+                const Text(
+                  'No staff yet. Add a staff member. / '
+                  'ابھی کوئی عملہ نہیں۔ نیا عملہ شامل کریں۔',
+                  style: TextStyle(color: _muted),
+                ),
+              for (final s in store.staff) ...[
+                _staffBox(context, s, month),
+                const SizedBox(height: 10),
+              ],
             ],
-          ],
+          ),
         ),
       ),
     );
@@ -262,11 +265,11 @@ class StaffCard extends StatelessWidget {
           children: [
             FittedBox(
               fit: BoxFit.scaleDown,
-              child: Text(
+              child: AnimatedValue(
                 value,
                 style: TextStyle(
                   fontSize: 15,
-                  fontWeight: FontWeight.w800,
+                  fontWeight: FontWeight.w900,
                   color: valueColor,
                 ),
               ),
@@ -445,55 +448,57 @@ class StaffCard extends StatelessWidget {
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setSt) => AlertDialog(
-        title: Text(
-          'Attendance / حاضری — ${s.name}',
-          style: const TextStyle(color: _green, fontWeight: FontWeight.w800),
-        ),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            EntryDateField(
-              date: entryDate,
-              onChanged: (d) => setSt(() => entryDate = d),
-            ),
-            const SizedBox(height: 10),
-            for (final (status, qty, label, icon) in options)
-              Padding(
-                padding: const EdgeInsets.only(bottom: 8),
-                child: SizedBox(
-                  width: double.infinity,
-                  child: FilledButton.icon(
-                    onPressed: () {
-                      _saveAttendance(s, status, qty, entryDate);
-                      Navigator.pop(ctx);
-                      _snack(
-                        context,
-                        'Attendance saved / حاضری لگ گئی: '
-                        '${s.name} — ${_statusLabel(status)}',
-                      );
-                    },
-                    style: FilledButton.styleFrom(
-                      backgroundColor: current == status ? _gold : _green,
-                      foregroundColor: current == status ? _ink : Colors.white,
-                      padding: const EdgeInsets.symmetric(vertical: 12),
-                    ),
-                    icon: Icon(icon),
-                    label: Text(
-                      '$label  (${_days(qty)} day / دن)',
-                      style: const TextStyle(fontWeight: FontWeight.w700),
+          title: Text(
+            'Attendance / حاضری — ${s.name}',
+            style: const TextStyle(color: _green, fontWeight: FontWeight.w800),
+          ),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              EntryDateField(
+                date: entryDate,
+                onChanged: (d) => setSt(() => entryDate = d),
+              ),
+              const SizedBox(height: 10),
+              for (final (status, qty, label, icon) in options)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: SizedBox(
+                    width: double.infinity,
+                    child: FilledButton.icon(
+                      onPressed: () {
+                        _saveAttendance(s, status, qty, entryDate);
+                        Navigator.pop(ctx);
+                        _snack(
+                          context,
+                          'Attendance saved / حاضری لگ گئی: '
+                          '${s.name} — ${_statusLabel(status)}',
+                        );
+                      },
+                      style: FilledButton.styleFrom(
+                        backgroundColor: current == status ? _gold : _green,
+                        foregroundColor: current == status
+                            ? _ink
+                            : Colors.white,
+                        padding: const EdgeInsets.symmetric(vertical: 12),
+                      ),
+                      icon: Icon(icon),
+                      label: Text(
+                        '$label  (${_days(qty)} day / دن)',
+                        style: const TextStyle(fontWeight: FontWeight.w700),
+                      ),
                     ),
                   ),
                 ),
-              ),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('Cancel / منسوخ'),
+            ],
           ),
-        ],
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('Cancel / منسوخ'),
+            ),
+          ],
         ),
       ),
     );
