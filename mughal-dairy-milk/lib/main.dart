@@ -86,7 +86,7 @@ Widget sectionTitle(String t) => Padding(
         t,
         style: const TextStyle(
           fontSize: 17,
-          fontWeight: FontWeight.w700,
+          fontWeight: FontWeight.w800,
           color: kGreen,
         ),
       ),
@@ -123,7 +123,7 @@ Widget metricRow(List<(String, String)> items, {List<VoidCallback?>? onTaps}) =>
                         maxLines: 1,
                         style: const TextStyle(
                           fontSize: 16,
-                          fontWeight: FontWeight.w800,
+                          fontWeight: FontWeight.w900,
                           color: kGreen,
                         ),
                       ),
@@ -179,10 +179,26 @@ class _DairyAppState extends State<DairyApp> {
           onSurface: kInk,
         ),
         scaffoldBackgroundColor: kBg,
+        pageTransitionsTheme: const PageTransitionsTheme(
+          builders: {
+            TargetPlatform.android: ZoomPageTransitionsBuilder(),
+            TargetPlatform.iOS: ZoomPageTransitionsBuilder(),
+          },
+        ),
         textTheme: const TextTheme(
-          bodyLarge: TextStyle(color: kInk, fontSize: 16),
-          bodyMedium: TextStyle(color: kInk, fontSize: 14),
-          titleMedium: TextStyle(color: kInk, fontWeight: FontWeight.w700),
+          bodyLarge: TextStyle(
+            color: kInk,
+            fontSize: 16,
+            fontWeight: FontWeight.w600,
+            fontFeatures: [FontFeature.tabularFigures()],
+          ),
+          bodyMedium: TextStyle(
+            color: kInk,
+            fontSize: 14,
+            fontWeight: FontWeight.w600,
+            fontFeatures: [FontFeature.tabularFigures()],
+          ),
+          titleMedium: TextStyle(color: kInk, fontWeight: FontWeight.w800),
         ),
         appBarTheme: const AppBarTheme(
           backgroundColor: kGreenDeep,
@@ -191,7 +207,7 @@ class _DairyAppState extends State<DairyApp> {
           titleTextStyle: TextStyle(
             color: Colors.white,
             fontSize: 19,
-            fontWeight: FontWeight.w700,
+            fontWeight: FontWeight.w800,
           ),
         ),
         cardTheme: CardThemeData(
@@ -212,7 +228,7 @@ class _DairyAppState extends State<DairyApp> {
             minimumSize: const Size(0, 50),
             textStyle: const TextStyle(
               fontSize: 16,
-              fontWeight: FontWeight.w700,
+              fontWeight: FontWeight.w800,
             ),
             shape: RoundedRectangleBorder(
               borderRadius: BorderRadius.circular(14),
@@ -266,7 +282,7 @@ class _DairyAppState extends State<DairyApp> {
           titleTextStyle: TextStyle(
             color: kGreen,
             fontSize: 20,
-            fontWeight: FontWeight.w800,
+            fontWeight: FontWeight.w900,
           ),
         ),
         navigationBarTheme: const NavigationBarThemeData(
@@ -313,14 +329,20 @@ class SplashScreen extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            logoCircle(220),
+            TweenAnimationBuilder<double>(
+              tween: Tween(begin: 0.82, end: 1),
+              duration: const Duration(milliseconds: 900),
+              curve: Curves.easeOutBack,
+              builder: (_, v, child) => Transform.scale(scale: v, child: child),
+              child: logoCircle(220),
+            ),
             const SizedBox(height: 24),
             const Text(
               'Mughal Dairy Milk',
               style: TextStyle(
                 color: Colors.white,
                 fontSize: 28,
-                fontWeight: FontWeight.w800,
+                fontWeight: FontWeight.w900,
                 letterSpacing: 0.4,
               ),
             ),
@@ -396,11 +418,12 @@ class _HomeShellState extends State<HomeShell> {
   void showParsed(String text) {
     final cmd = parseVoice(text);
     pendingCommand = cmd;
-    final lines = [
-      cmd.confirmation.title,
-      ...cmd.confirmation.lines,
-    ];
-    assistant.showConfirmation(transcript: text, summary: lines.join('\n'), canConfirm: cmd.isComplete || cmd.intent == AssistantIntent.report);
+    final lines = [cmd.confirmation.title, ...cmd.confirmation.lines];
+    assistant.showConfirmation(
+      transcript: text,
+      summary: lines.join('\n'),
+      canConfirm: cmd.isComplete || cmd.intent == AssistantIntent.report,
+    );
   }
 
   Future<void> startRecording() async {
@@ -576,7 +599,24 @@ class _HomeShellState extends State<HomeShell> {
           var my = s.micY < 0 ? maxY - 8 : s.micY.clamp(0.0, maxY);
           return Stack(
             children: [
-              Positioned.fill(child: pages[tab]),
+              Positioned.fill(
+                child: AnimatedSwitcher(
+                  duration: const Duration(milliseconds: 320),
+                  switchInCurve: Curves.easeOutCubic,
+                  switchOutCurve: Curves.easeInCubic,
+                  transitionBuilder: (child, anim) => FadeTransition(
+                    opacity: anim,
+                    child: SlideTransition(
+                      position: Tween<Offset>(
+                        begin: const Offset(0.04, 0.02),
+                        end: Offset.zero,
+                      ).animate(anim),
+                      child: child,
+                    ),
+                  ),
+                  child: KeyedSubtree(key: ValueKey(tab), child: pages[tab]),
+                ),
+              ),
               Positioned(
                 left: mx,
                 top: my,
@@ -781,7 +821,10 @@ void showSettings(BuildContext context, DairyStore s) {
             animation: s,
             builder: (_, _) => Text(
               s.syncStatus,
-              style: const TextStyle(color: kGreen, fontWeight: FontWeight.w700),
+              style: const TextStyle(
+                color: kGreen,
+                fontWeight: FontWeight.w800,
+              ),
             ),
           ),
           const SizedBox(height: 8),
@@ -892,7 +935,7 @@ void showSettings(BuildContext context, DairyStore s) {
               style: const TextStyle(color: kMuted, fontSize: 11),
             ),
           const Text(
-            'Version $kAppVersionName',
+            'Version $kAppVersionName  •  App Developed By Jaani',
             style: TextStyle(color: kMuted, fontSize: 12),
           ),
         ],
@@ -966,7 +1009,7 @@ Widget statCard(
               maxLines: 1,
               style: const TextStyle(
                 fontSize: 20,
-                fontWeight: FontWeight.w800,
+                fontWeight: FontWeight.w900,
                 color: kGreen,
               ),
             ),
@@ -1025,7 +1068,7 @@ class DashboardTab extends StatelessWidget {
                       style: TextStyle(
                         color: Colors.white,
                         fontSize: 21,
-                        fontWeight: FontWeight.w800,
+                        fontWeight: FontWeight.w900,
                       ),
                     ),
                     const SizedBox(height: 4),
@@ -1038,7 +1081,7 @@ class DashboardTab extends StatelessWidget {
                       'Cash Received / کیش وصول: ${fmtRs(s.totalCashReceived(date))}',
                       style: const TextStyle(
                         color: Colors.white,
-                        fontWeight: FontWeight.w700,
+                        fontWeight: FontWeight.w800,
                       ),
                     ),
                   ],
@@ -1124,7 +1167,7 @@ class DashboardTab extends StatelessWidget {
                   'Profit / منافع: ${fmtRs(s.profit(date))} • '
                   'Cost/kg Rs ${s.costPerKg(date).toStringAsFixed(1)}',
                   style: const TextStyle(
-                    fontWeight: FontWeight.w800,
+                    fontWeight: FontWeight.w900,
                     color: kGreen,
                   ),
                 ),
@@ -1134,13 +1177,13 @@ class DashboardTab extends StatelessWidget {
                     'Milk Difference / دودھ فرق: ${fmtKg(s.milkDifference(date))} — check karein',
                     style: const TextStyle(
                       color: Colors.red,
-                      fontWeight: FontWeight.w700,
+                      fontWeight: FontWeight.w800,
                     ),
                   ),
                 const SizedBox(height: 10),
                 const Text(
                   'Last 7 Days Sale / پچھلے 7 دن سیل',
-                  style: TextStyle(fontWeight: FontWeight.w800, color: kGreen),
+                  style: TextStyle(fontWeight: FontWeight.w900, color: kGreen),
                 ),
                 const SizedBox(height: 6),
                 Builder(
@@ -1375,7 +1418,7 @@ Future<void> showEntryDialog(
                       textAlign: TextAlign.center,
                       style: const TextStyle(
                         fontSize: 18,
-                        fontWeight: FontWeight.w800,
+                        fontWeight: FontWeight.w900,
                         color: kGreen,
                       ),
                     ),
@@ -1638,7 +1681,7 @@ Widget expenseSection(
       const SizedBox(height: 8),
       Text(
         '$title: ${fmtRs(s.expensesFor(date, dest: dest))}',
-        style: const TextStyle(fontWeight: FontWeight.w800, color: kGreen),
+        style: const TextStyle(fontWeight: FontWeight.w900, color: kGreen),
       ),
       for (final e in list.reversed)
         ListTile(
@@ -1770,7 +1813,7 @@ class FarmTab extends StatelessWidget {
                   'Chiller Three Times / چلر تین وقت',
                   style: TextStyle(
                     fontSize: 17,
-                    fontWeight: FontWeight.w800,
+                    fontWeight: FontWeight.w900,
                     color: kGreen,
                   ),
                 ),
@@ -1832,7 +1875,7 @@ class FarmTab extends StatelessWidget {
               leading: const Icon(Icons.warning_amber, color: Colors.orange),
               title: const Text(
                 'Chiller clear + account due / چلر صاف + حساب لازم',
-                style: TextStyle(fontWeight: FontWeight.w800),
+                style: TextStyle(fontWeight: FontWeight.w900),
               ),
               subtitle: const Text('3 days completed / تین دن مکمل'),
               trailing: const Icon(Icons.chevron_right),
@@ -1886,7 +1929,7 @@ class FarmTab extends StatelessWidget {
                   'Profit Today / آج منافع: ${fmtRs(s.profit(date))} • '
                   'Cost/kg: Rs ${s.costPerKg(date).toStringAsFixed(1)}',
                   style: const TextStyle(
-                    fontWeight: FontWeight.w800,
+                    fontWeight: FontWeight.w900,
                     color: kGreen,
                   ),
                 ),
@@ -1896,7 +1939,7 @@ class FarmTab extends StatelessWidget {
                     'farm doodh chiller mein enter nahi / hisab check karein',
                     style: const TextStyle(
                       color: Colors.red,
-                      fontWeight: FontWeight.w700,
+                      fontWeight: FontWeight.w800,
                     ),
                   ),
                 expenseSection(
@@ -1962,7 +2005,7 @@ class ShopsTab extends StatelessWidget {
                   'Shop $shop',
                   style: const TextStyle(
                     fontSize: 20,
-                    fontWeight: FontWeight.w800,
+                    fontWeight: FontWeight.w900,
                     color: kGreen,
                   ),
                 ),
@@ -1971,7 +2014,7 @@ class ShopsTab extends StatelessWidget {
                   fmtRs(s.shopSaleAmount(date, shop)),
                   style: const TextStyle(
                     fontSize: 17,
-                    fontWeight: FontWeight.w800,
+                    fontWeight: FontWeight.w900,
                   ),
                 ),
               ],
@@ -2000,7 +2043,7 @@ class ShopsTab extends StatelessWidget {
             const SizedBox(height: 8),
             const Text(
               'Received Three Times / تین وقت آیا',
-              style: TextStyle(fontWeight: FontWeight.w800, color: kGreen),
+              style: TextStyle(fontWeight: FontWeight.w900, color: kGreen),
             ),
             const SizedBox(height: 4),
             metricRow(
@@ -2027,7 +2070,7 @@ class ShopsTab extends StatelessWidget {
             const SizedBox(height: 8),
             const Text(
               'Rate-wise Sale / ریٹ سیل (tap = entry)',
-              style: TextStyle(fontWeight: FontWeight.w800, color: kGreen),
+              style: TextStyle(fontWeight: FontWeight.w900, color: kGreen),
             ),
             const SizedBox(height: 4),
             metricRow(
@@ -2056,7 +2099,7 @@ class ShopsTab extends StatelessWidget {
                 textAlign: TextAlign.center,
                 style: const TextStyle(
                   fontSize: 16,
-                  fontWeight: FontWeight.w800,
+                  fontWeight: FontWeight.w900,
                   color: kGreen,
                 ),
               ),
@@ -2139,7 +2182,7 @@ class ShopsTab extends StatelessWidget {
                       'Yogurt (Dahi) / دہی',
                       style: TextStyle(
                         fontSize: 20,
-                        fontWeight: FontWeight.w800,
+                        fontWeight: FontWeight.w900,
                         color: kGreen,
                       ),
                     ),
@@ -2312,7 +2355,7 @@ class KhataTab extends StatelessWidget {
                       textAlign: TextAlign.center,
                       style: const TextStyle(
                         fontSize: 17,
-                        fontWeight: FontWeight.w800,
+                        fontWeight: FontWeight.w900,
                         color: kGreen,
                       ),
                     ),
@@ -2414,7 +2457,7 @@ class KhataTab extends StatelessWidget {
                 style: const TextStyle(
                   color: Colors.white,
                   fontSize: 20,
-                  fontWeight: FontWeight.w800,
+                  fontWeight: FontWeight.w900,
                 ),
               ),
             ],
@@ -2444,13 +2487,13 @@ class KhataTab extends StatelessWidget {
                   c.name.characters.first.toUpperCase(),
                   style: const TextStyle(
                     color: kGreen,
-                    fontWeight: FontWeight.w800,
+                    fontWeight: FontWeight.w900,
                   ),
                 ),
               ),
               title: Text(
                 c.name,
-                style: const TextStyle(fontWeight: FontWeight.w700),
+                style: const TextStyle(fontWeight: FontWeight.w800),
               ),
               subtitle: Text(
                 'Rate / ریٹ ${c.rate.toStringAsFixed(0)} • ${c.phone}\n'
@@ -2468,7 +2511,7 @@ class KhataTab extends StatelessWidget {
                     fmtKg(s.customerTotalMilk(c.id, date)),
                     style: const TextStyle(
                       fontSize: 16,
-                      fontWeight: FontWeight.w800,
+                      fontWeight: FontWeight.w900,
                       color: kGreen,
                     ),
                   ),
@@ -2531,7 +2574,7 @@ class CustomerPage extends StatelessWidget {
                         '${fmtKg(s.customerTotalMilk(customer.id, date))}',
                         style: const TextStyle(
                           fontSize: 19,
-                          fontWeight: FontWeight.w800,
+                          fontWeight: FontWeight.w900,
                           color: kGreen,
                         ),
                       ),
@@ -2552,7 +2595,7 @@ class CustomerPage extends StatelessWidget {
                         '${fmtRs(s.customerBalance(customer.id, date))}',
                         style: const TextStyle(
                           fontSize: 18,
-                          fontWeight: FontWeight.w800,
+                          fontWeight: FontWeight.w900,
                         ),
                       ),
                     ],

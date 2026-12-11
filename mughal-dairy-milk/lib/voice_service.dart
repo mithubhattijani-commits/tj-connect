@@ -74,11 +74,13 @@ class VoiceService {
   );
 
   /// True only where the bundled engine can actually run:
-  /// Android arm64-v8a or x86_64. armeabi-v7a phones get no voice
-  /// entry (no crash, no missing-library error).
+  /// Android arm64-v8a/x86_64 or iPhone arm64. armeabi-v7a phones
+  /// get no voice entry (no crash, no missing-library error).
   static bool get supported =>
-      Platform.isAndroid &&
-      (Abi.current() == Abi.androidArm64 || Abi.current() == Abi.androidX64);
+      (Platform.isAndroid &&
+          (Abi.current() == Abi.androidArm64 ||
+              Abi.current() == Abi.androidX64)) ||
+      (Platform.isIOS && Abi.current() == Abi.iosArm64);
 
   static ModelManager? _manager;
   static Future<InstalledModel>? _ensureInFlight;

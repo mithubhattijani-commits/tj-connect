@@ -15,8 +15,8 @@ import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
 
-const kAppVersionName = '1.0.5';
-const kAppVersionCode = 6;
+const kAppVersionName = '1.0.6';
+const kAppVersionCode = 7;
 const kUpdateManifestUrl =
     'https://nigraantv.xyz/apps/mughal-dairy-version.json';
 
@@ -40,7 +40,10 @@ class UpdateInfo {
   static UpdateInfo? fromJson(Object? decoded) {
     if (decoded is! Map) return null;
     int i(Object? v) => v is num ? v.toInt() : int.tryParse('${v ?? ''}') ?? 0;
-    final url = '${decoded['url'] ?? decoded['updateUrl'] ?? ''}'.trim();
+    // Android ko APK link, iPhone ko IPA link — ek hi manifest.
+    final url =
+        '${(Platform.isIOS ? decoded['iosUrl'] : null) ?? decoded['url'] ?? decoded['updateUrl'] ?? ''}'
+            .trim();
     final uri = Uri.tryParse(url);
     if (uri == null || uri.scheme != 'https') return null;
     final code = i(decoded['versionCode']);
