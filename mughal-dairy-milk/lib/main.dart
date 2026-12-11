@@ -18,6 +18,8 @@ import 'voice_service.dart';
 import 'report.dart';
 import 'store.dart';
 import 'update.dart';
+import 'wanda_tab.dart';
+import 'staff_tab.dart';
 
 // Logo colors: gehra sabz + sunehra. Saaf safed cards, gehra readable text
 // (Magic Box / Newspaper ki tarah professional light UI, cartoonish nahi).
@@ -1654,6 +1656,10 @@ class FarmTab extends StatelessWidget {
     return ListView(
       padding: const EdgeInsets.all(12),
       children: [
+        WandaCard(store: s, date: date),
+        const SizedBox(height: 12),
+        StaffCard(store: s, date: date),
+        const SizedBox(height: 12),
         GridView.count(
           crossAxisCount: 2,
           shrinkWrap: true,

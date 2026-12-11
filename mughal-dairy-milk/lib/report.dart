@@ -171,6 +171,15 @@ String buildDailyReport(DairyStore store, String date) {
     '${_rs(store.totalCashReceived(date) - store.expenses(date))}',
   );
   b.writeln('Wastage: ${_kg(store.wastageQty(date))}');
+  b.writeln(
+    'Wanda Stock / ونڈا سٹاک: ${_kg(store.wandaStock(date))} (in ${_kg(store.wandaInQty(date))}, used ${_kg(store.wandaOutQty(date))})${store.wandaLow(date) ? ' LOW ALERT / کم الرٹ' : ''}',
+  );
+  final month = date.substring(0, 7);
+  for (final m in store.staff) {
+    b.writeln(
+      'Staff ${m.name}: present ${store.staffPresentDays(m.id, month)} din, earned ${_rs(store.staffEarned(m.id, month))}, advance ${_rs(store.staffAdvanceTotal(m.id, month))}, paid ${_rs(store.staffPaid(m.id, month))}, balance ${_rs(store.staffBalance(m.id, month))}',
+    );
+  }
 
   return b.toString().trimRight();
 }

@@ -16,6 +16,11 @@ class EType {
   static const payment = 'payment'; // customer se cash wasool
   static const wastage = 'wastage'; // shop/chiller kharab
   static const expense = 'expense';
+  static const wandaIn = 'wandaIn'; // wanda/feed purchase kg
+  static const wandaOut = 'wandaOut'; // wanda usage kg
+  static const staffAdvance = 'staffAdvance';
+  static const staffSalary = 'staffSalary';
+  static const attendance = 'attendance'; // dest present/half/absent
 }
 
 class DairyEntry {
@@ -122,12 +127,39 @@ class Customer {
   );
 }
 
+class Staff {
+  Staff({
+    required this.id,
+    required this.name,
+    this.phone = '',
+    this.monthlySalary = 0,
+  });
+  final String id;
+  final String name;
+  final String phone;
+  final double monthlySalary;
+  Map<String, dynamic> toJson() => {
+    'id': id,
+    'name': name,
+    'phone': phone,
+    'monthlySalary': monthlySalary,
+  };
+  factory Staff.fromJson(Map<String, dynamic> j) => Staff(
+    id: j['id'] as String,
+    name: j['name'] as String,
+    phone: j['phone'] as String? ?? '',
+    monthlySalary: (j['monthlySalary'] as num? ?? 0).toDouble(),
+  );
+}
+
 String dateKey(DateTime d) =>
     '${d.year.toString().padLeft(4, '0')}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
 
 class DairyStore extends ChangeNotifier {
   List<DairyEntry> entries = [];
   List<Customer> customers = [];
+  List<Staff> staff = [];
+  double wandaLowKg = 100;
   String whatsappNumber =
       '923090808180'; // pehla rabta number, settings se changeable
   String reportWhatsappNumber =
@@ -151,6 +183,10 @@ class DairyStore extends ChangeNotifier {
         customers = (j['customers'] as List? ?? [])
             .map((e) => Customer.fromJson(e as Map<String, dynamic>))
             .toList();
+        staff = (j['staff'] as List? ?? [])
+            .map((e) => Staff.fromJson(e as Map<String, dynamic>))
+            .toList();
+        wandaLowKg = (j['wandaLowKg'] as num? ?? 100).toDouble();
         final wa = j['whatsappNumber'] as String?;
         if (wa != null && wa.replaceAll(RegExp(r'[^0-9]'), '').length >= 10) {
           whatsappNumber = wa;
@@ -185,6 +221,8 @@ class DairyStore extends ChangeNotifier {
     final snapshot = jsonEncode({
       'entries': entries.map((e) => e.toJson()).toList(),
       'customers': customers.map((c) => c.toJson()).toList(),
+      'staff': staff.map((c) => c.toJson()).toList(),
+      'wandaLowKg': wandaLowKg,
       'whatsappNumber': whatsappNumber,
       'reportWhatsappNumber': reportWhatsappNumber,
       'defaultRate': defaultRate,
@@ -366,6 +404,8 @@ class DairyStore extends ChangeNotifier {
     'exportedAt': DateTime.now().toIso8601String(),
     'entries': entries.map((e) => e.toJson()).toList(),
     'customers': customers.map((c) => c.toJson()).toList(),
+    'staff': staff.map((c) => c.toJson()).toList(),
+    'wandaLowKg': wandaLowKg,
     'whatsappNumber': whatsappNumber,
     'reportWhatsappNumber': reportWhatsappNumber,
     'defaultRate': defaultRate,
@@ -386,6 +426,10 @@ class DairyStore extends ChangeNotifier {
           .toList();
       entries = newEntries;
       customers = newCustomers;
+      staff = (j['staff'] as List? ?? [])
+          .map((e) => Staff.fromJson(e as Map<String, dynamic>))
+          .toList();
+      wandaLowKg = (j['wandaLowKg'] as num? ?? 100).toDouble();
       final wa = j['whatsappNumber'] as String?;
       if (wa != null && wa.replaceAll(RegExp(r'[^0-9]'), '').length >= 10) {
         whatsappNumber = wa;
@@ -591,6 +635,68 @@ class DairyStore extends ChangeNotifier {
     ).where((e) => e.customerId == id && e.type == EType.payment),
     (e) => e.total,
   );
+
+  void addStaff(Staff m) {
+    staff.add(m);
+    _save();
+  }
+
+  void deleteStaff(String id) {
+    staff.removeWhere((e) => e.id == id);
+    _save();
+  }
+
+  void updateStaff(Staff m) {
+    final i = staff.indexWhere((e) => e.id == m.id);
+    if (i >= 0) {
+      staff[i] = m;
+      _save();
+    }
+  }
+
+  void setWandaLowKg(double v) {
+    if (v >= 0) {
+      wandaLowKg = v;
+      _save();
+    }
+  }
+
+  double wandaInQty(String d) =>
+      _sum(onDate(d).where((e) => e.type == EType.wandaIn), (e) => e.qty);
+  double wandaOutQty(String d) =>
+      _sum(onDate(d).where((e) => e.type == EType.wandaOut), (e) => e.qty);
+  double wandaStock(String d) =>
+      _sum(upTo(d).where((e) => e.type == EType.wandaIn), (e) => e.qty) -
+      _sum(upTo(d).where((e) => e.type == EType.wandaOut), (e) => e.qty);
+  bool wandaLow(String d) => wandaStock(d) <= wandaLowKg;
+
+  List<DairyEntry> _staffMonth(String id, String monthPrefix, String type) =>
+      entries
+          .where(
+            (e) =>
+                e.customerId == id &&
+                e.type == type &&
+                e.date.startsWith(monthPrefix),
+          )
+          .toList();
+  double staffPresentDays(String id, String monthPrefix) =>
+      _sum(_staffMonth(id, monthPrefix, EType.attendance), (e) => e.qty);
+  double staffAdvanceTotal(String id, String monthPrefix) =>
+      _sum(_staffMonth(id, monthPrefix, EType.staffAdvance), (e) => e.total);
+  double staffSalaryPaid(String id, String monthPrefix) =>
+      _sum(_staffMonth(id, monthPrefix, EType.staffSalary), (e) => e.total);
+  double staffPaid(String id, String monthPrefix) =>
+      staffAdvanceTotal(id, monthPrefix) + staffSalaryPaid(id, monthPrefix);
+  double staffEarned(String id, String monthPrefix) {
+    var salary = 0.0;
+    for (final m in staff) {
+      if (m.id == id) salary = m.monthlySalary;
+    }
+    return salary / 30 * staffPresentDays(id, monthPrefix);
+  }
+
+  double staffBalance(String id, String monthPrefix) =>
+      staffEarned(id, monthPrefix) - staffPaid(id, monthPrefix);
 
   double totalDues(String d) =>
       customers.fold(0.0, (a, c) => a + customerBalance(c.id, d));
