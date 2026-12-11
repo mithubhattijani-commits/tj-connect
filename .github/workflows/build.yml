@@ -19,7 +19,7 @@ jobs:
           channel: stable
       - name: Restore logo and icons
         run: |
-          base64 -d assets/logo.b64.txt > assets/logo.png
+          base64 -d < assets/logo.b64.txt > assets/logo.png
           pip install --quiet pillow
           python3 - <<'PY'
           from PIL import Image
@@ -57,7 +57,7 @@ jobs:
           channel: stable
       - name: Restore logo and iOS icons
         run: |
-          base64 -d assets/logo.b64.txt > assets/logo.png
+          base64 -d < assets/logo.b64.txt > assets/logo.png
           pip3 install --quiet --break-system-packages pillow || pip3 install --quiet pillow
           python3 - <<'PYEOF'
           from PIL import Image
