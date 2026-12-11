@@ -1,0 +1,49 @@
+name: Build Mughal Dairy Milk APK
+on:
+  push:
+    branches: [mughal-dairy-milk]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: mughal-dairy-milk
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.47.8'
+          channel: stable
+      - name: Restore logo and icons
+        run: |
+          base64 -d assets/logo.b64.txt > assets/logo.png
+          pip install --quiet pillow
+          python3 - <<'PY'
+          from PIL import Image
+          import os
+          bg = Image.open('assets/logo.png')
+          base = 'android/app/src/main/res'
+          for folder, size in [('mipmap-mdpi',48),('mipmap-hdpi',72),('mipmap-xhdpi',96),('mipmap-xxhdpi',144),('mipmap-xxxhdpi',192)]:
+              d = os.path.join(base, folder)
+              os.makedirs(d, exist_ok=True)
+              bg.resize((size,size), Image.LANCZOS).save(os.path.join(d,'ic_launcher.png'))
+          PY
+      - name: Restore gradle wrapper jar
+        run: |
+          mkdir -p android/gradle/wrapper
+          curl -sL -o android/gradle/wrapper/gradle-wrapper.jar https://raw.githubusercontent.com/gradle/gradle/v9.3.1/gradle/wrapper/gradle-wrapper.jar
+          ls -la android/gradle/wrapper/
+      - run: flutter pub get
+      - run: flutter analyze
+      - run: flutter test
+      - run: flutter build apk --release --target-platform android-arm64 --split-per-abi
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp build/app/outputs/flutter-apk/app-arm64-v8a-release.apk MughalDairyMilk-v1.0.0-arm64.apk
+          gh release delete mughal-v1.0.0 --yes --cleanup-tag || true
+          gh release create mughal-v1.0.0 MughalDairyMilk-v1.0.0-arm64.apk --title "Mughal Dairy Milk v1.0.0" --notes "First build"
