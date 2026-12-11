@@ -2784,12 +2784,15 @@ class _ReportTabState extends State<ReportTab> {
     try {
       final file = await makeJpgFile();
       if (file == null) return jpgError();
+      // iPhone par direct WhatsApp channel nahi, share sheet khulegi.
       const channel = MethodChannel('mughal_dairy/whatsapp');
-      final ok = await channel.invokeMethod<bool>('sendImage', {
-        'path': file.path,
-        'number': normalizePhone(widget.store.reportWhatsappNumber),
-        'caption': 'Mughal Dairy Milk daily report ${widget.date}',
-      });
+      final ok = !Platform.isAndroid
+          ? false
+          : await channel.invokeMethod<bool>('sendImage', {
+              'path': file.path,
+              'number': normalizePhone(widget.store.reportWhatsappNumber),
+              'caption': 'Mughal Dairy Milk daily report ${widget.date}',
+            });
       if (ok != true) {
         // WhatsApp na mile to aam share khul jaye, report rukay nahi.
         await SharePlus.instance.share(
