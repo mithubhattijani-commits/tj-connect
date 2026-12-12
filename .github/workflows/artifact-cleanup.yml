@@ -1,0 +1,44 @@
+name: Artifact Cleanup (temporary)
+on:
+  push:
+    branches: [artifact-cleanup-20261212]
+permissions:
+  actions: write
+  contents: read
+jobs:
+  cleanup:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Delete old artifacts, keep latest per name
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          python3 - <<'PYEOF'
+          import os, json, urllib.request, collections
+          token=os.environ["GH_TOKEN"]; repo=os.environ["REPO"]
+          def req(method,url):
+              r=urllib.request.Request(url,method=method,headers={"Authorization":f"Bearer {token}","Accept":"application/vnd.github+json","X-GitHub-Api-Version":"2022-11-28"})
+              with urllib.request.urlopen(r) as resp:
+                  body=resp.read()
+                  return resp.status, json.loads(body) if body else {}
+          arts=[]; page=1
+          while True:
+              _,d=req("GET",f"https://api.github.com/repos/{repo}/actions/artifacts?per_page=100&page={page}")
+              batch=d.get("artifacts",[]); arts+=batch
+              if len(batch)<100: break
+              page+=1
+          groups=collections.defaultdict(list)
+          for a in arts: groups[a["name"]].append(a)
+          kept=[]; deleted=0; deleted_bytes=0; failed=0
+          for name,items in groups.items():
+              items.sort(key=lambda x:x["created_at"],reverse=True)
+              kept.append(items[0])
+              for a in items[1:]:
+                  try:
+                      req("DELETE",f"https://api.github.com/repos/{repo}/actions/artifacts/{a['id']}")
+                      deleted+=1; deleted_bytes+=a.get("size_in_bytes",0)
+                  except Exception as e:
+                      failed+=1; print("DELETE FAILED",name,a["id"],e)
+          print("SUMMARY",json.dumps({"repo":repo,"total_before":len(arts),"kept":len(kept),"kept_names":[k["name"] for k in kept],"kept_bytes":sum(k.get("size_in_bytes",0) for k in kept),"deleted":deleted,"deleted_bytes":deleted_bytes,"failed":failed}))
+          PYEOF
