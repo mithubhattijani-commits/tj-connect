@@ -51,7 +51,7 @@ void main() {
     await tester.pumpAndSettle();
     final finder = find.textContaining('App Developed By Jaani');
     expect(finder, findsOneWidget);
-    expect(find.textContaining('Version 1.0.6'), findsOneWidget);
+    expect(find.textContaining('Version 1.0.7'), findsOneWidget);
     final text = tester.widget<Text>(finder);
     expect(text.style?.fontWeight, FontWeight.w900);
   });

@@ -1,0 +1,105 @@
+name: Build Mughal Dairy Milk APK + IPA
+on:
+  push:
+    branches: [mughal-dairy-milk]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build-android:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: mughal-dairy-milk
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.47.8'
+          channel: stable
+      - name: Restore logo and icons
+        run: |
+          base64 -d assets/logo.b64.txt > assets/logo.png
+          pip install --quiet pillow
+          python3 - <<'PY'
+          from PIL import Image
+          import os
+          bg = Image.open('assets/logo.png')
+          base = 'android/app/src/main/res'
+          for folder, size in [('mipmap-mdpi',48),('mipmap-hdpi',72),('mipmap-xhdpi',96),('mipmap-xxhdpi',144),('mipmap-xxxhdpi',192)]:
+              d = os.path.join(base, folder)
+              os.makedirs(d, exist_ok=True)
+              bg.resize((size,size), Image.LANCZOS).save(os.path.join(d,'ic_launcher.png'))
+          PY
+      - name: Restore gradle wrapper jar
+        run: |
+          mkdir -p android/gradle/wrapper
+          curl -sL -o android/gradle/wrapper/gradle-wrapper.jar https://raw.githubusercontent.com/gradle/gradle/v9.3.1/gradle/wrapper/gradle-wrapper.jar
+          ls -la android/gradle/wrapper/
+      - run: flutter pub get
+      - run: flutter analyze
+      - run: flutter test
+      - run: flutter build apk --release --target-platform android-arm64 --split-per-abi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android-apk
+          path: mughal-dairy-milk/build/app/outputs/flutter-apk/app-arm64-v8a-release.apk
+  build-ios:
+    runs-on: macos-latest
+    defaults:
+      run:
+        working-directory: mughal-dairy-milk
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.47.8'
+          channel: stable
+      - name: Restore logo and iOS icons
+        run: |
+          base64 -d assets/logo.b64.txt > assets/logo.png
+          pip3 install --quiet --break-system-packages pillow || pip3 install --quiet pillow
+          python3 - <<'PYEOF'
+          from PIL import Image
+          import json
+          logo = Image.open('assets/logo.png').convert('RGB')
+          base = 'ios/Runner/Assets.xcassets/AppIcon.appiconset'
+          c = json.load(open(f'{base}/Contents.json'))
+          for img in c['images']:
+              size = float(img['size'].split('x')[0]) * float(img['scale'].replace('x',''))
+              fn = img.get('filename') or f"Icon-{img['size']}@{img['scale']}.png"
+              img['filename'] = fn
+              logo.resize((int(size), int(size)), Image.LANCZOS).save(f'{base}/{fn}')
+          json.dump(c, open(f'{base}/Contents.json','w'), indent=2)
+          PYEOF
+      - run: flutter pub get
+      - name: Build unsigned iOS app
+        run: flutter build ios --release --no-codesign
+      - name: Package unsigned IPA
+        run: |
+          mkdir -p Payload
+          cp -r build/ios/iphoneos/Runner.app Payload/
+          zip -qry MughalDairyMilk-iPhone.ipa Payload
+          ls -lh MughalDairyMilk-iPhone.ipa
+      - uses: actions/upload-artifact@v4
+        with:
+          name: iphone-ipa
+          path: mughal-dairy-milk/MughalDairyMilk-iPhone.ipa
+  publish:
+    needs: [build-android, build-ios]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: android-apk
+      - uses: actions/download-artifact@v4
+        with:
+          name: iphone-ipa
+      - name: Publish release (Android + iPhone)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp app-arm64-v8a-release.apk MughalDairyMilk-v1.0.0-arm64.apk
+          gh release delete mughal-v1.0.0 --yes --cleanup-tag || true
+          gh release create mughal-v1.0.0 MughalDairyMilk-v1.0.0-arm64.apk MughalDairyMilk-iPhone.ipa --title "Mughal Dairy Milk" --notes "Android APK + iPhone IPA (unsigned, SideStore/AltStore se install)"

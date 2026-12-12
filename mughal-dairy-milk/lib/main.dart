@@ -23,6 +23,12 @@ import 'sync.dart';
 import 'update.dart';
 import 'wanda_tab.dart';
 import 'staff_tab.dart';
+import 'home_features.dart';
+import 'khata_features.dart';
+import 'extra_features.dart';
+import 'export_features.dart';
+
+import 'dart:async';
 
 // Logo colors: gehra sabz + sunehra. Saaf safed cards, gehra readable text
 // (Magic Box / Newspaper ki tarah professional light UI, cartoonish nahi).
@@ -161,7 +167,10 @@ class _DairyAppState extends State<DairyApp> {
   @override
   void initState() {
     super.initState();
-    store.load().then((_) => DairySync.start(store));
+    store.load().then((_) {
+      DairySync.start(store);
+      DriveSync.startMidnightSchedule(store);
+    });
     Future.delayed(const Duration(seconds: 2), () {
       if (mounted) setState(() => splash = false);
     });
@@ -358,7 +367,7 @@ class SplashScreen extends StatelessWidget {
             Container(width: 56, height: 3, color: kGold),
             const SizedBox(height: 10),
             const Text(
-              'Farm  •  Chiller  •  Shops  •  Khata',
+              'Farm  •  Chiller  •  Shop  •  Khata',
               style: TextStyle(color: kGoldSoft, fontSize: 14),
             ),
           ],
@@ -375,7 +384,7 @@ class HomeShell extends StatefulWidget {
   State<HomeShell> createState() => _HomeShellState();
 }
 
-class _HomeShellState extends State<HomeShell> {
+class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
   int tab = 0;
   final assistant = AssistantUiController();
   final recorder = AudioRecorder();
@@ -385,9 +394,12 @@ class _HomeShellState extends State<HomeShell> {
   String get d => dateKey(date);
   DairyStore get s => widget.store;
 
+  Timer? _midnightTimer;
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _scheduleMidnight();
     s.addListener(_driveAutoSave);
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       if (!mounted) return;
@@ -406,8 +418,36 @@ class _HomeShellState extends State<HomeShell> {
 
   void _driveAutoSave() => DriveSync.schedule(s);
 
+  void _scheduleMidnight() {
+    _midnightTimer?.cancel();
+    final now = DateTime.now();
+    final next = DateTime(now.year, now.month, now.day + 1, 0, 0, 5);
+    _midnightTimer = Timer(next.difference(now), () {
+      if (!mounted) return;
+      setState(() => date = DateTime.now());
+      DairySync.onAppResumed();
+      DriveSync.onAppResumed(s);
+      _scheduleMidnight();
+    });
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      final today = DateTime.now();
+      if (dateKey(date) != dateKey(today) &&
+          date.difference(today).inDays.abs() <= 1) {
+        setState(() => date = today);
+      }
+      DairySync.onAppResumed();
+      DriveSync.onAppResumed(s);
+    }
+  }
+
   @override
   void dispose() {
+    _midnightTimer?.cancel();
+    WidgetsBinding.instance.removeObserver(this);
     s.removeListener(_driveAutoSave);
     recorder.dispose();
     assistant.dispose();
@@ -419,6 +459,10 @@ class _HomeShellState extends State<HomeShell> {
     customers: [
       for (final c in s.customers)
         AssistantCustomer(id: c.id, name: c.name, rate: c.rate),
+    ],
+    suppliers: [
+      for (final sup in s.suppliers)
+        AssistantSupplier(id: sup.id, name: sup.name),
     ],
     defaultRate: s.defaultRate,
   );
@@ -531,11 +575,21 @@ class _HomeShellState extends State<HomeShell> {
         id: newId(),
         date: entryDate,
         type: cmd.entryType!,
-        qty: cmd.qtyKg ?? 0,
+        qty: cmd.entryType == EType.dayClose
+            ? dayCloseExpectedCash(
+                s.entries.map((e) => ExtraEntry.fromMap(e.toJson())).toList(),
+                entryDate,
+              ).expectedCash
+            : (cmd.entryType == EType.chillerTemp
+                  ? (cmd.temperatureC ?? cmd.qtyKg ?? 0)
+                  : (cmd.qtyKg ?? 0)),
         rate: cmd.rate ?? 0,
         amount:
             cmd.intent == AssistantIntent.payment ||
-                cmd.intent == AssistantIntent.expense
+                cmd.intent == AssistantIntent.expense ||
+                cmd.entryType == EType.supplierPurchase ||
+                cmd.entryType == EType.supplierPayment ||
+                cmd.entryType == EType.dayClose
             ? (cmd.amount ?? 0)
             : 0,
         shop: cmd.shop,
@@ -545,8 +599,32 @@ class _HomeShellState extends State<HomeShell> {
         milkUsed: cmd.milkUsedKg ?? 0,
         note: cmd.note,
         createdAt: DateTime.now().toIso8601String(),
+        payMode: cmd.payMode,
+        refId: cmd.supplierId,
       ),
     );
+    if (cmd.entryType == EType.supplierPurchase && (cmd.qtyKg ?? 0) > 0) {
+      // Supplier se wanda khareed stock mein bhi aaye.
+      s.addEntry(
+        DairyEntry(
+          id: newId(),
+          date: entryDate,
+          type: EType.wandaIn,
+          qty: cmd.entryType == EType.dayClose
+              ? dayCloseExpectedCash(
+                  s.entries.map((e) => ExtraEntry.fromMap(e.toJson())).toList(),
+                  entryDate,
+                ).expectedCash
+              : (cmd.entryType == EType.chillerTemp
+                    ? (cmd.temperatureC ?? cmd.qtyKg ?? 0)
+                    : (cmd.qtyKg ?? 0)),
+          rate: cmd.rate ?? 0,
+          amount: cmd.amount ?? 0,
+          note: 'Supplier ${cmd.supplierName ?? ''}',
+          createdAt: DateTime.now().toIso8601String(),
+        ),
+      );
+    }
     assistant.reset();
     if (mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -667,7 +745,7 @@ class _HomeShellState extends State<HomeShell> {
         destinations: const [
           NavigationDestination(icon: Icon(Icons.home), label: 'Home'),
           NavigationDestination(icon: Icon(Icons.agriculture), label: 'Farm'),
-          NavigationDestination(icon: Icon(Icons.store), label: 'Shops'),
+          NavigationDestination(icon: Icon(Icons.store), label: 'Shop / شاپ'),
           NavigationDestination(icon: Icon(Icons.book), label: 'Khata / کھاتہ'),
           NavigationDestination(icon: Icon(Icons.summarize), label: 'Report'),
         ],
@@ -918,6 +996,61 @@ void showSettings(BuildContext context, DairyStore s) {
               label: const Text('Restore from Google Drive / بحال کریں'),
             ),
             const SizedBox(height: 8),
+            ValueListenableBuilder(
+              valueListenable: DriveSync.statusNotifier,
+              builder: (_, st, _) => Text(
+                st?.labelEnUr ?? 'Drive status / ڈرائیو حالت',
+                style: const TextStyle(
+                  color: kGreen,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+            ),
+            const SizedBox(height: 8),
+            OutlinedButton.icon(
+              onPressed: () async {
+                final ok = await DriveSync.enableMidnightBackup(s);
+                if (context.mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(
+                      content: Text(
+                        ok
+                            ? 'Midnight Drive backup ON / رات 12 بجے بیک اپ آن'
+                            : (DriveSync.statusNotifier.value?.labelEnUr ??
+                                  'Drive connect nahi hua'),
+                      ),
+                    ),
+                  );
+                }
+              },
+              icon: const Icon(Icons.nightlight_round),
+              label: const Text('12 AM Drive Backup ON / رات 12 بجے بیک اپ'),
+            ),
+            const SizedBox(height: 8),
+            OutlinedButton.icon(
+              onPressed: () async {
+                await DriveSync.disconnect();
+                if (context.mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(
+                      content: Text('Drive disconnected / ڈرائیو منقطع'),
+                    ),
+                  );
+                }
+              },
+              icon: const Icon(Icons.cloud_off),
+              label: const Text('Disconnect Drive / ڈرائیو بند کریں'),
+            ),
+            const SizedBox(height: 8),
+            OutlinedButton.icon(
+              onPressed: () {
+                Navigator.pop(context);
+                shareExport(context, entriesExportFile(s));
+              },
+              icon: const Icon(Icons.table_chart),
+              label: const Text('Excel CSV Export / ایکسل بھیجیں'),
+            ),
+            const SizedBox(height: 8),
             OutlinedButton.icon(
               onPressed: () async {
                 Navigator.pop(context);
@@ -1066,6 +1199,280 @@ Widget statCard(
   ),
 );
 
+// ---------------- v1.0.7 helpers ----------------
+Future<bool> confirmDelete(BuildContext context, String what) async {
+  final ok = await showDialog<bool>(
+    context: context,
+    builder: (ctx) => AlertDialog(
+      title: const Text('Delete? / حذف کریں؟'),
+      content: Text(
+        '$what\nEdit karke theek bhi kar sakte hain. / ایڈٹ کر کے ٹھیک بھی کر سکتے ہیں۔',
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(ctx, false),
+          child: const Text('Cancel / منسوخ'),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.pop(ctx, true),
+          child: const Text('Delete / حذف'),
+        ),
+      ],
+    ),
+  );
+  return ok == true;
+}
+
+void deleteWithUndo(BuildContext context, DairyStore s, DairyEntry e) async {
+  if (!await confirmDelete(context, entryTitle(s, e))) return;
+  final removed = s.deleteEntryWithMirror(e.id);
+  if (context.mounted) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: const Text('Deleted / حذف ہو گیا'),
+        action: SnackBarAction(
+          label: 'Undo / واپس',
+          onPressed: () => s.restoreEntries(removed),
+        ),
+      ),
+    );
+  }
+}
+
+Future<void> shareExport(BuildContext context, ExportFile f) async {
+  final origin = shareOriginOf(context);
+  final dir = await getTemporaryDirectory();
+  final file = File('${dir.path}/${f.fileName}');
+  await file.writeAsBytes(f.bytes);
+  await SharePlus.instance.share(
+    ShareParams(
+      files: [XFile(file.path, mimeType: f.mimeType)],
+      subject: f.fileName,
+      sharePositionOrigin: origin,
+    ),
+  );
+}
+
+/// Supplier khata page (wanda/dawai udhaar).
+class SupplierPage extends StatelessWidget {
+  const SupplierPage({super.key, required this.store, required this.date});
+  final DairyStore store;
+  final String date;
+  @override
+  Widget build(BuildContext context) => AnimatedBuilder(
+    animation: store,
+    builder: (_, _) {
+      final s = store;
+      return Scaffold(
+        appBar: AppBar(title: const Text('Supplier Khata / سپلائر کھاتہ')),
+        body: ListView(
+          padding: const EdgeInsets.all(12),
+          children: [
+            Wrap(
+              spacing: 10,
+              runSpacing: 8,
+              children: [
+                SmallIconButton(
+                  icon: Icons.person_add,
+                  label: 'Add Supplier',
+                  urduLabel: 'سپلائر',
+                  onTap: () => _addSupplier(context, s),
+                ),
+                SmallIconButton(
+                  icon: Icons.file_download,
+                  label: 'Excel CSV',
+                  urduLabel: 'ایکسل',
+                  onTap: () => shareExport(
+                    context,
+                    suppliersExportFile(
+                      s.suppliers.map((x) => x.toJson()).toList(),
+                      s.entries.map((e) => e.toJson()).toList(),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 10),
+            if (s.activeSuppliers.isEmpty)
+              const Text('No supplier yet / ابھی کوئی سپلائر نہیں'),
+            for (final sup in s.activeSuppliers)
+              Card(
+                child: ListTile(
+                  title: Text(
+                    '${sup.name} (${sup.kind})',
+                    style: const TextStyle(fontWeight: FontWeight.w900),
+                  ),
+                  subtitle: Text(
+                    'Baqaya / بقایا: ${fmtRs(s.supplierBalance(sup.id, date))}',
+                    style: const TextStyle(fontWeight: FontWeight.w800),
+                  ),
+                  trailing: Wrap(
+                    spacing: 2,
+                    children: [
+                      IconButton(
+                        icon: const Icon(Icons.add_shopping_cart),
+                        tooltip: 'Purchase / خرید',
+                        onPressed: () => showEntryDialog(
+                          context,
+                          s,
+                          date,
+                          type: EType.supplierPurchase,
+                          title: '${sup.name} Purchase / خرید',
+                          askAmount: true,
+                          supplierId: sup.id,
+                        ),
+                      ),
+                      IconButton(
+                        icon: const Icon(Icons.payments),
+                        tooltip: 'Payment / ادائیگی',
+                        onPressed: () => showEntryDialog(
+                          context,
+                          s,
+                          date,
+                          type: EType.supplierPayment,
+                          title: '${sup.name} Payment / ادائیگی',
+                          askAmount: true,
+                          supplierId: sup.id,
+                        ),
+                      ),
+                      IconButton(
+                        icon: const Icon(Icons.chat),
+                        tooltip: 'WhatsApp',
+                        onPressed: sup.phone.isEmpty
+                            ? null
+                            : () => openWhatsApp(
+                                sup.phone,
+                                buildSupplierStatement(
+                                  sup.toJson(),
+                                  s.entries.map((e) => e.toJson()).toList(),
+                                ),
+                              ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            const SizedBox(height: 8),
+            entryList(
+              context,
+              s,
+              s.entries
+                  .where(
+                    (e) =>
+                        e.type == EType.supplierPurchase ||
+                        e.type == EType.supplierPayment,
+                  )
+                  .toList(),
+            ),
+          ],
+        ),
+      );
+    },
+  );
+  void _addSupplier(BuildContext context, DairyStore s) {
+    final name = TextEditingController();
+    final phone = TextEditingController();
+    final bal = TextEditingController(text: '0');
+    String kind = 'wanda';
+    showDialog(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setSt) => AlertDialog(
+          title: const Text('New Supplier / نیا سپلائر'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(
+                controller: name,
+                decoration: const InputDecoration(labelText: 'Name / نام'),
+              ),
+              TextField(
+                controller: phone,
+                keyboardType: TextInputType.phone,
+                decoration: const InputDecoration(
+                  labelText: 'WhatsApp / واٹس ایپ',
+                ),
+              ),
+              DropdownButtonFormField<String>(
+                initialValue: kind,
+                decoration: const InputDecoration(labelText: 'Type / قسم'),
+                items: const [
+                  DropdownMenuItem(value: 'wanda', child: Text('Wanda / ونڈا')),
+                  DropdownMenuItem(
+                    value: 'medicine',
+                    child: Text('Medicine / دوائی'),
+                  ),
+                  DropdownMenuItem(value: 'other', child: Text('Other / اور')),
+                ],
+                onChanged: (v) => setSt(() => kind = v ?? 'wanda'),
+              ),
+              TextField(
+                controller: bal,
+                keyboardType: TextInputType.number,
+                decoration: const InputDecoration(
+                  labelText: 'Previous Balance / پچھلا بقایا',
+                ),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () {
+                if (name.text.trim().isEmpty) return;
+                s.addSupplier(
+                  Supplier(
+                    id: newId(),
+                    name: name.text.trim(),
+                    phone: phone.text.trim(),
+                    kind: kind,
+                    openingBalance: parseNum(bal.text) ?? 0,
+                  ),
+                );
+                Navigator.pop(ctx);
+              },
+              child: const Text('Add / شامل'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+void showDayClose(BuildContext context, DairyStore s, String date) {
+  final expected = dayCloseExpectedCash(
+    s.entries.map((e) => ExtraEntry.fromMap(e.toJson())).toList(),
+    date,
+  ).expectedCash;
+  showDialog(
+    context: context,
+    builder: (ctx) => AlertDialog(
+      title: const Text('Day Close / دن بند'),
+      content: DayCloseCard(
+        expectedCash: expected,
+        onSave: (actual, diff, note) {
+          s.addEntry(
+            DairyEntry(
+              id: newId(),
+              date: date,
+              type: EType.dayClose,
+              qty: expected,
+              amount: actual,
+              note: note,
+              createdAt: DateTime.now().toIso8601String(),
+            ),
+          );
+          Navigator.pop(ctx);
+        },
+      ),
+    ),
+  );
+}
+
 class DashboardTab extends StatelessWidget {
   const DashboardTab({
     super.key,
@@ -1129,6 +1536,87 @@ class DashboardTab extends StatelessWidget {
             ],
           ),
         ),
+        const SizedBox(height: 12),
+        DashboardStrip(
+          milkKg: s.farmTotal(date),
+          saleRs: s.totalSaleAmount(date),
+          cashRs: s.totalCashReceived(date),
+          totalDueRs: s.totalDues(date),
+          chillerKg: s.chillerBalance(date),
+          syncStatus: s.syncStatus,
+          backupStatus: null,
+          onTapDue: () => onOpenTab(3),
+          onTapChiller: () => onOpenTab(1),
+        ),
+        EntryMissBanner(
+          missed: missSessions(s.entries, date, DateTime.now().hour),
+          onTapSession: (_) => onOpenTab(1),
+        ),
+        const SizedBox(height: 10),
+        Wrap(
+          spacing: 10,
+          runSpacing: 8,
+          children: [
+            SmallIconButton(
+              icon: Icons.chat,
+              label: 'WhatsApp',
+              urduLabel: displayPhone(s.whatsappNumber),
+              onTap: () => openWhatsApp(
+                s.whatsappNumber,
+                'Assalam o Alaikum, Mughal Dairy Milk',
+              ),
+            ),
+            SmallIconButton(
+              icon: Icons.summarize,
+              label: 'Report',
+              urduLabel: 'رپورٹ',
+              onTap: () => onOpenTab(4),
+            ),
+            SmallIconButton(
+              icon: Icons.cloud_upload,
+              label: 'Drive Backup',
+              urduLabel: 'ڈرائیو بیک اپ',
+              onTap: () async {
+                final ok = await DriveSync.enableMidnightBackup(s);
+                if (context.mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(
+                      content: Text(
+                        ok
+                            ? 'Drive midnight backup ON / رات 12 بجے بیک اپ آن'
+                            : (DriveSync.statusNotifier.value?.labelEnUr ??
+                                  'Drive connect nahi hua / ڈرائیو کنیکٹ نہیں ہوا'),
+                      ),
+                    ),
+                  );
+                }
+              },
+            ),
+            SmallIconButton(
+              icon: Icons.table_chart,
+              label: 'Excel CSV',
+              urduLabel: 'ایکسل',
+              onTap: () => shareExport(context, entriesExportFile(s)),
+            ),
+            SmallIconButton(
+              icon: Icons.local_shipping,
+              label: 'Supplier',
+              urduLabel: 'سپلائر',
+              onTap: () => Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (_) => SupplierPage(store: s, date: date),
+                ),
+              ),
+            ),
+            SmallIconButton(
+              icon: Icons.lock_clock,
+              label: 'Day Close',
+              urduLabel: 'دن بند',
+              onTap: () => showDayClose(context, s, date),
+            ),
+          ],
+        ),
         sectionTitle('Today Summary / آج کا خلاصہ'),
         GridView.count(
           crossAxisCount: 2,
@@ -1151,15 +1639,9 @@ class DashboardTab extends StatelessWidget {
               onTap: () => onOpenTab(1),
             ),
             statCard(
-              'Shop 1 Remaining / شاپ 1 بچا',
+              'Shop Remaining / شاپ بچا',
               fmtKg(s.shopRemaining(date, 1)),
               Icons.store,
-              onTap: () => onOpenTab(2),
-            ),
-            statCard(
-              'Shop 2 Remaining / شاپ 2 بچا',
-              fmtKg(s.shopRemaining(date, 2)),
-              Icons.storefront,
               onTap: () => onOpenTab(2),
             ),
             statCard(
@@ -1202,8 +1684,8 @@ class DashboardTab extends StatelessWidget {
                 Text(
                   'Expenses / خرچے: ${fmtRs(s.expenses(date))} '
                   '(Farm ${fmtRs(s.expensesFor(date, dest: 'farm'))}, '
-                  'Shop1 ${fmtRs(s.expensesFor(date, dest: 'shop1'))}, '
-                  'Shop2 ${fmtRs(s.expensesFor(date, dest: 'shop2'))})',
+                  'Shop ${fmtRs(s.expensesFor(date, dest: 'shop1'))}'
+                  '${s.expensesFor(date, dest: 'shop2') > 0 ? ', Shop2 purana/history ${fmtRs(s.expensesFor(date, dest: 'shop2'))}' : ''})',
                   style: const TextStyle(fontWeight: FontWeight.w800),
                 ),
                 Text(
@@ -1279,40 +1761,6 @@ class DashboardTab extends StatelessWidget {
             ),
           ),
         ),
-        const SizedBox(height: 16),
-        FilledButton.icon(
-          style: FilledButton.styleFrom(
-            backgroundColor: const Color(0xFF25D366),
-            foregroundColor: Colors.white,
-            padding: const EdgeInsets.symmetric(vertical: 16),
-          ),
-          onPressed: () => openWhatsApp(
-            s.whatsappNumber,
-            'Assalam o Alaikum, Mughal Dairy Milk',
-          ),
-          icon: const Icon(Icons.chat),
-          label: Text(
-            'WhatsApp ${displayPhone(s.whatsappNumber)}',
-            style: const TextStyle(fontSize: 17),
-          ),
-        ),
-        const SizedBox(height: 10),
-        FilledButton.icon(
-          style: FilledButton.styleFrom(
-            backgroundColor: kGreen,
-            foregroundColor: Colors.white,
-            padding: const EdgeInsets.symmetric(vertical: 16),
-          ),
-          onPressed: () => openWhatsApp(
-            s.reportWhatsappNumber,
-            'Assalam o Alaikum, Mughal Dairy Milk',
-          ),
-          icon: const Icon(Icons.chat),
-          label: Text(
-            'WhatsApp Report / رپورٹ ${displayPhone(s.reportWhatsappNumber)}',
-            style: const TextStyle(fontSize: 17),
-          ),
-        ),
       ],
     );
   }
@@ -1339,30 +1787,59 @@ Future<void> showEntryDialog(
   double? initialQty,
   String? fixedDest,
   String? expenseDest,
+  DairyEntry? existing,
+  String? supplierId,
 }) async {
+  final isEdit = existing != null;
+  if (isEdit) {
+    type = existing.type;
+    shop = existing.shop;
+    customerId = existing.customerId;
+    supplierId = existing.refId ?? supplierId;
+  }
   final qtyCtl = TextEditingController(
-    text: initialQty != null && initialQty > 0
-        ? initialQty.toStringAsFixed(
-            initialQty == initialQty.roundToDouble() ? 0 : 1,
+    text:
+        (existing?.qty ?? initialQty) != null &&
+            (existing?.qty ?? initialQty)! > 0
+        ? (existing?.qty ?? initialQty)!.toStringAsFixed(
+            (existing?.qty ?? initialQty)! ==
+                    (existing?.qty ?? initialQty)!.roundToDouble()
+                ? 0
+                : 1,
           )
         : '',
   );
   final rateCtl = TextEditingController(
     text:
-        (initialRate ??
-                (customerId != null
-                    ? (s.customerById(customerId)?.rate ?? s.defaultRate)
-                    : s.defaultRate))
+        ((existing != null && existing.rate > 0)
+                ? existing.rate
+                : (initialRate ??
+                      (customerId != null
+                          ? (s.customerById(customerId)?.rate ?? s.defaultRate)
+                          : s.defaultRate)))
             .toStringAsFixed(0),
   );
-  final amountCtl = TextEditingController();
-  final milkCtl = TextEditingController();
-  final noteCtl = TextEditingController();
-  String session = initialSession ?? 'subah';
-  String dest = fixedDest ?? 'shop1';
-  String expDest = expenseDest ?? (shop != null ? 'shop$shop' : 'farm');
+  final amountCtl = TextEditingController(
+    text: existing != null && existing.amount != 0
+        ? existing.amount.toStringAsFixed(0)
+        : '',
+  );
+  final milkCtl = TextEditingController(
+    text: existing != null && existing.milkUsed != 0
+        ? existing.milkUsed.toStringAsFixed(1)
+        : '',
+  );
+  final noteCtl = TextEditingController(text: existing?.note ?? '');
+  String session = existing?.session ?? initialSession ?? 'subah';
+  String dest = existing?.dest ?? fixedDest ?? 'shop1';
+  if (dest == 'shop2' && existing == null) dest = 'shop1';
+  String expDest =
+      expenseDest ?? existing?.dest ?? (shop != null ? 'shop$shop' : 'farm');
+  String payMode = (existing?.payMode.isNotEmpty ?? false)
+      ? existing!.payMode
+      : 'cash';
   String? error;
-  String entryDate = date;
+  String entryDate = existing?.date ?? date;
 
   await showDialog(
     context: context,
@@ -1371,7 +1848,7 @@ Future<void> showEntryDialog(
         final qty = parseNum(qtyCtl.text) ?? 0;
         final rate = parseNum(rateCtl.text) ?? 0;
         return AlertDialog(
-          title: Text(title),
+          title: Text(isEdit ? 'Edit / ترمیم: $title' : title),
           content: SingleChildScrollView(
             child: Column(
               mainAxisSize: MainAxisSize.min,
@@ -1407,9 +1884,16 @@ Future<void> showEntryDialog(
                     decoration: const InputDecoration(
                       labelText: 'Destination / کہاں گیا',
                     ),
-                    items: const [
-                      DropdownMenuItem(value: 'shop1', child: Text('Shop 1')),
-                      DropdownMenuItem(value: 'shop2', child: Text('Shop 2')),
+                    items: [
+                      const DropdownMenuItem(
+                        value: 'shop1',
+                        child: Text('Shop / شاپ'),
+                      ),
+                      if (existing?.dest == 'shop2')
+                        const DropdownMenuItem(
+                          value: 'shop2',
+                          child: Text('Shop2 purana/history'),
+                        ),
                       DropdownMenuItem(value: 'khata', child: Text('Khata')),
                       DropdownMenuItem(value: 'dahi', child: Text('Dahi')),
                       DropdownMenuItem(
@@ -1512,13 +1996,20 @@ Future<void> showEntryDialog(
                     decoration: const InputDecoration(
                       labelText: 'Expense Place / خرچہ کہاں',
                     ),
-                    items: const [
-                      DropdownMenuItem(
+                    items: [
+                      const DropdownMenuItem(
                         value: 'farm',
                         child: Text('Farm / فارم'),
                       ),
-                      DropdownMenuItem(value: 'shop1', child: Text('Shop 1')),
-                      DropdownMenuItem(value: 'shop2', child: Text('Shop 2')),
+                      DropdownMenuItem(
+                        value: 'shop1',
+                        child: Text('Shop / شاپ'),
+                      ),
+                      if (existing?.dest == 'shop2')
+                        const DropdownMenuItem(
+                          value: 'shop2',
+                          child: Text('Shop2 purana/history'),
+                        ),
                       DropdownMenuItem(
                         value: 'general',
                         child: Text('General / عام'),
@@ -1553,6 +2044,38 @@ Future<void> showEntryDialog(
                     style: const TextStyle(color: kMuted, fontSize: 12),
                   ),
                 ],
+                if (type == EType.payment ||
+                    type == EType.shopSale ||
+                    type == EType.dahiSale ||
+                    type == EType.expense ||
+                    type == EType.supplierPayment) ...[
+                  const SizedBox(height: 10),
+                  DropdownButtonFormField<String>(
+                    initialValue: payMode,
+                    decoration: const InputDecoration(
+                      labelText: 'Payment Mode / ادائیگی طریقہ',
+                    ),
+                    items: const [
+                      DropdownMenuItem(
+                        value: 'cash',
+                        child: Text('Cash / نقد'),
+                      ),
+                      DropdownMenuItem(
+                        value: 'jazzcash',
+                        child: Text('JazzCash'),
+                      ),
+                      DropdownMenuItem(
+                        value: 'easypaisa',
+                        child: Text('Easypaisa'),
+                      ),
+                      DropdownMenuItem(
+                        value: 'bank',
+                        child: Text('Bank / بینک'),
+                      ),
+                    ],
+                    onChanged: (v) => setSt(() => payMode = v ?? 'cash'),
+                  ),
+                ],
                 const SizedBox(height: 10),
                 TextField(
                   controller: noteCtl,
@@ -1581,10 +2104,9 @@ Future<void> showEntryDialog(
               child: const Text('Cancel'),
             ),
             FilledButton(
-              onPressed: () {
+              onPressed: () async {
                 final amount = parseNum(amountCtl.text) ?? 0;
                 final milk = parseNum(milkCtl.text) ?? 0;
-                // Khaali / zero / negative entry totals kharab karti hai.
                 final bad = askAmount
                     ? amount <= 0 ||
                           (type == EType.expense && noteCtl.text.trim().isEmpty)
@@ -1597,34 +2119,78 @@ Future<void> showEntryDialog(
                   );
                   return;
                 }
-                s.addEntry(
-                  DairyEntry(
-                    id: newId(),
-                    date: entryDate,
-                    type: type,
-                    qty: askAmount ? 0 : qty,
-                    rate: askRate ? rate : 0,
-                    amount: askAmount ? amount : 0,
-                    shop: type == EType.expense
-                        ? (expDest == 'shop1'
-                              ? 1
-                              : expDest == 'shop2'
-                              ? 2
-                              : null)
-                        : shop,
-                    customerId: customerId,
-                    dest: type == EType.expense
-                        ? expDest
-                        : (askDest ? dest : null),
-                    session: askSession ? session : null,
-                    milkUsed: milk,
-                    note: noteCtl.text.trim(),
-                    createdAt: DateTime.now().toIso8601String(),
-                  ),
+                final entry = DairyEntry(
+                  id: existing?.id ?? newId(),
+                  date: entryDate,
+                  type: type,
+                  qty: askAmount ? (existing?.qty ?? 0) : qty,
+                  rate: askRate ? rate : (existing?.rate ?? 0),
+                  amount: askAmount ? amount : 0,
+                  shop: type == EType.expense
+                      ? (expDest == 'shop1'
+                            ? 1
+                            : (expDest == 'shop2' ? 2 : null))
+                      : (existing?.shop ?? (shop == 2 ? 1 : shop)),
+                  customerId: customerId,
+                  dest: type == EType.expense
+                      ? expDest
+                      : (askDest ? dest : existing?.dest),
+                  session: askSession ? session : existing?.session,
+                  milkUsed: milk,
+                  note: noteCtl.text.trim(),
+                  createdAt: existing?.createdAt.isNotEmpty == true
+                      ? existing!.createdAt
+                      : DateTime.now().toIso8601String(),
+                  payMode: payMode,
+                  refId: supplierId ?? existing?.refId,
                 );
-                Navigator.pop(ctx);
+                final warnings = s.validateEntry(entry);
+                if (warnings.isNotEmpty) {
+                  final go = await showDialog<bool>(
+                    context: ctx,
+                    builder: (c2) => AlertDialog(
+                      title: const Text('Check Entry / انٹری دیکھیں'),
+                      content: Text(warnings.map((w) => w.message).join('\n')),
+                      actions: [
+                        TextButton(
+                          onPressed: () => Navigator.pop(c2, false),
+                          child: const Text('Back / واپس'),
+                        ),
+                        FilledButton(
+                          onPressed: () => Navigator.pop(c2, true),
+                          child: const Text('Save Anyway / پھر بھی محفوظ'),
+                        ),
+                      ],
+                    ),
+                  );
+                  if (go != true) return;
+                }
+                if (isEdit) {
+                  s.updateEntry(entry);
+                } else {
+                  s.addEntry(entry);
+                }
+                if (ctx.mounted) Navigator.pop(ctx);
+                if (context.mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(
+                      content: Text(
+                        isEdit
+                            ? 'Updated / ترمیم ہو گئی'
+                            : 'Saved / محفوظ ہو گیا',
+                      ),
+                      action: isEdit
+                          ? null
+                          : SnackBarAction(
+                              label: 'Undo / واپس',
+                              onPressed: () =>
+                                  s.deleteEntryWithMirror(entry.id),
+                            ),
+                    ),
+                  );
+                }
               },
-              child: const Text('Add'),
+              child: Text(isEdit ? 'Save Edit / محفوظ' : 'Add / شامل'),
             ),
           ],
         );
@@ -1657,12 +2223,88 @@ String entryTitle(DairyStore s, DairyEntry e) {
       return 'Wastage ${e.shop != null ? 'Shop ${e.shop}' : ''}';
     case EType.expense:
       return 'Expense / خرچہ (${e.dest ?? 'general'}) ${e.note}';
+    case EType.supplierPurchase:
+      return 'Supplier Purchase / سپلائر خرید ${e.note}';
+    case EType.supplierPayment:
+      return 'Supplier Payment / سپلائر ادائیگی';
+    case EType.dayClose:
+      return 'Day Close / دن بند';
+    case EType.chillerTemp:
+      return 'Chiller Temperature / چلر درجہ حرارت (${e.session ?? ''})';
+    case EType.chillerClean:
+      return 'Chiller Cleaned / چلر صفائی';
     default:
       return e.type;
   }
 }
 
-Widget entryList(DairyStore s, List<DairyEntry> list) {
+void pickEntry(BuildContext context, DairyStore s, List<DairyEntry> list) {
+  if (list.isEmpty) return;
+  if (list.length == 1) {
+    editEntry(context, s, list.first);
+    return;
+  }
+  showDialog(
+    context: context,
+    builder: (ctx) => AlertDialog(
+      title: const Text('Entry Chunein / انٹری چنیں'),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          for (final e in list)
+            ListTile(
+              title: Text(
+                entryTitle(s, e),
+                style: const TextStyle(fontWeight: FontWeight.w800),
+              ),
+              subtitle: Text(
+                '${e.date} ${e.session ?? ''} • ${fmtKg(e.qty)} • ${fmtRs(e.total)}',
+              ),
+              trailing: IconButton(
+                icon: const Icon(Icons.delete_outline),
+                onPressed: () {
+                  Navigator.pop(ctx);
+                  deleteWithUndo(context, s, e);
+                },
+              ),
+              onTap: () {
+                Navigator.pop(ctx);
+                editEntry(context, s, e);
+              },
+            ),
+        ],
+      ),
+    ),
+  );
+}
+
+void editEntry(BuildContext context, DairyStore s, DairyEntry e) {
+  showEntryDialog(
+    context,
+    s,
+    e.date,
+    type: e.type,
+    title: entryTitle(s, e),
+    shop: e.shop,
+    customerId: e.customerId,
+    askRate:
+        e.rate > 0 ||
+        e.type == EType.shopSale ||
+        e.type == EType.khataSale ||
+        e.type == EType.dahiSale,
+    askAmount:
+        e.type == EType.payment ||
+        e.type == EType.expense ||
+        e.type == EType.supplierPurchase ||
+        e.type == EType.supplierPayment,
+    askSession: e.session != null,
+    askDest: e.type == EType.chillerOut,
+    askMilkUsed: e.type == EType.dahiMade,
+    existing: e,
+  );
+}
+
+Widget entryList(BuildContext context, DairyStore s, List<DairyEntry> list) {
   if (list.isEmpty) {
     return const Padding(
       padding: EdgeInsets.all(16),
@@ -1676,8 +2318,9 @@ Widget entryList(DairyStore s, List<DairyEntry> list) {
           index: i,
           child: Card(
             child: ListTile(
+              onTap: () => editEntry(context, s, e),
               title: Text(
-                entryTitle(s, e),
+                '${e.date} • ${entryTitle(s, e)}',
                 style: const TextStyle(fontWeight: FontWeight.w800),
               ),
               subtitle: Text(
@@ -1696,8 +2339,12 @@ Widget entryList(DairyStore s, List<DairyEntry> list) {
                     style: const TextStyle(fontWeight: FontWeight.w900),
                   ),
                   IconButton(
+                    icon: const Icon(Icons.edit_outlined),
+                    onPressed: () => editEntry(context, s, e),
+                  ),
+                  IconButton(
                     icon: const Icon(Icons.delete_outline),
-                    onPressed: () => s.deleteEntry(e.id),
+                    onPressed: () => deleteWithUndo(context, s, e),
                   ),
                 ],
               ),
@@ -1711,11 +2358,15 @@ Widget entryList(DairyStore s, List<DairyEntry> list) {
 Widget bigButton(String label, IconData icon, VoidCallback onTap) => MotionIn(
   child: Padding(
     padding: const EdgeInsets.symmetric(vertical: 4),
-    child: SizedBox(
-      width: double.infinity,
+    child: Align(
+      alignment: Alignment.centerLeft,
       child: FilledButton.icon(
+        style: FilledButton.styleFrom(
+          minimumSize: const Size(0, 44),
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+        ),
         onPressed: onTap,
-        icon: Icon(icon, size: 20),
+        icon: Icon(icon, size: 18),
         label: Text(label),
       ),
     ),
@@ -1744,6 +2395,7 @@ Widget expenseSection(
       ),
       for (final e in list.reversed)
         ListTile(
+          onTap: () => editEntry(context, s, e),
           dense: true,
           leading: const Icon(Icons.money_off, color: kGold),
           title: Text(
@@ -1753,7 +2405,7 @@ Widget expenseSection(
           subtitle: Text('Time / وقت: ${entryTime(e)}'),
           trailing: IconButton(
             icon: const Icon(Icons.delete_outline),
-            onPressed: () => s.deleteEntry(e.id),
+            onPressed: () => deleteWithUndo(context, s, e),
           ),
         ),
       bigButton(
@@ -1780,6 +2432,61 @@ class FarmTab extends StatelessWidget {
   const FarmTab({super.key, required this.store, required this.date});
   final DairyStore store;
   final String date;
+  @override
+  Widget build(BuildContext context) => FarmMenuPage(
+    showAppBar: false,
+    wandaSubtitle: 'Stock / اسٹاک',
+    staffSubtitle: 'Salary / تنخواہ',
+    chillerSubtitle: 'Farm Milk + Chiller / فارم دودھ + چلر',
+    onWanda: () => Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => Scaffold(
+          appBar: AppBar(title: const Text('Wanda / ونڈا')),
+          body: AnimatedBuilder(
+            animation: store,
+            builder: (_, _) => ListView(
+              padding: const EdgeInsets.all(12),
+              children: [WandaCard(store: store, date: date)],
+            ),
+          ),
+        ),
+      ),
+    ),
+    onStaff: () => Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => Scaffold(
+          appBar: AppBar(title: const Text('Staff / اسٹاف')),
+          body: AnimatedBuilder(
+            animation: store,
+            builder: (_, _) => ListView(
+              padding: const EdgeInsets.all(12),
+              children: [StaffCard(store: store, date: date)],
+            ),
+          ),
+        ),
+      ),
+    ),
+    onChiller: () => Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => Scaffold(
+          appBar: AppBar(title: const Text('Chiller / چلر')),
+          body: AnimatedBuilder(
+            animation: store,
+            builder: (_, _) => ChillerPage(store: store, date: date),
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
+class ChillerPage extends StatelessWidget {
+  const ChillerPage({super.key, required this.store, required this.date});
+  final DairyStore store;
+  final String date;
 
   @override
   Widget build(BuildContext context) {
@@ -1791,16 +2498,74 @@ class FarmTab extends StatelessWidget {
               e.type == EType.farm ||
               e.type == EType.chillerIn ||
               e.type == EType.chillerOut ||
+              e.type == EType.chillerTemp ||
+              e.type == EType.chillerClean ||
               (e.type == EType.expense && e.dest == 'farm'),
         )
         .toList();
     return ListView(
       padding: const EdgeInsets.all(12),
       children: [
-        WandaCard(store: s, date: date),
-        const SizedBox(height: 12),
-        StaffCard(store: s, date: date),
-        const SizedBox(height: 12),
+        Wrap(
+          spacing: 10,
+          runSpacing: 8,
+          children: [
+            SmallIconButton(
+              icon: Icons.thermostat,
+              label: 'Temperature',
+              urduLabel: 'درجہ حرارت',
+              onTap: () => showEntryDialog(
+                context,
+                s,
+                date,
+                type: EType.chillerTemp,
+                title: 'Chiller Temperature / درجہ حرارت',
+                askSession: true,
+                qtyLabel: 'Temperature °C / درجہ',
+              ),
+            ),
+            SmallIconButton(
+              icon: Icons.cleaning_services,
+              label: 'Cleaned',
+              urduLabel: 'صفائی ہو گئی',
+              onTap: () {
+                s.addEntry(
+                  DairyEntry(
+                    id: newId(),
+                    date: date,
+                    type: EType.chillerClean,
+                    qty: 1,
+                    createdAt: DateTime.now().toIso8601String(),
+                  ),
+                );
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(
+                    content: Text('Chiller cleaning saved / صفائی محفوظ'),
+                  ),
+                );
+              },
+            ),
+          ],
+        ),
+        Builder(
+          builder: (_) {
+            final extra = s.entries
+                .map((e) => ExtraEntry.fromMap(e.toJson()))
+                .toList();
+            final temp = chillerTempStatus(extra, DateTime.parse(date));
+            final clean = chillerCleanStatus(extra, DateTime.parse(date));
+            return Padding(
+              padding: const EdgeInsets.symmetric(vertical: 8),
+              child: Text(
+                'Temp: ${temp.lastTempC?.toStringAsFixed(1) ?? '-'}°C${temp.isHigh ? ' HIGH / زیادہ' : ''} • Safai due: ${clean.dueDate ?? '-'}${clean.isDue ? ' DUE / لازم' : ''}',
+                style: TextStyle(
+                  fontWeight: FontWeight.w900,
+                  color: (temp.isHigh || clean.isDue) ? Colors.red : kGreen,
+                ),
+              ),
+            );
+          },
+        ),
         GridView.count(
           crossAxisCount: 2,
           shrinkWrap: true,
@@ -2016,7 +2781,7 @@ class FarmTab extends StatelessWidget {
           ),
         ),
         const SizedBox(height: 8),
-        entryList(s, list),
+        entryList(context, s, list),
       ],
     );
   }
@@ -2037,7 +2802,7 @@ class ShopsTab extends StatelessWidget {
       s,
       date,
       type: EType.chillerOut,
-      title: 'Shop $shop Received / آیا',
+      title: 'Shop Received / آیا',
       askSession: true,
       askDest: true,
       fixedDest: 'shop$shop',
@@ -2048,7 +2813,7 @@ class ShopsTab extends StatelessWidget {
       s,
       date,
       type: EType.shopSale,
-      title: 'Shop $shop Milk Sale / دودھ سیل',
+      title: 'Shop Milk Sale / دودھ سیل',
       shop: shop,
       askRate: true,
       initialRate: rate,
@@ -2064,7 +2829,7 @@ class ShopsTab extends StatelessWidget {
                 const Icon(Icons.storefront, color: kGold),
                 const SizedBox(width: 8),
                 Text(
-                  'Shop $shop',
+                  'Shop / شاپ',
                   style: const TextStyle(
                     fontSize: 20,
                     fontWeight: FontWeight.w900,
@@ -2097,7 +2862,7 @@ class ShopsTab extends StatelessWidget {
                   s,
                   date,
                   type: EType.wastage,
-                  title: 'Shop $shop wastage',
+                  title: 'Shop wastage / ضیاع',
                   shop: shop,
                 ),
               ],
@@ -2167,33 +2932,19 @@ class ShopsTab extends StatelessWidget {
               ),
             ),
             bigButton(
-              'Shop $shop Milk Sale / دودھ سیل',
+              'Shop Milk Sale / دودھ سیل',
               Icons.sell,
               () => saleDialog(),
             ),
             bigButton(
-              'Shop $shop Yogurt Sale / دہی سیل',
-              Icons.icecream,
-              () => showEntryDialog(
-                context,
-                s,
-                date,
-                type: EType.dahiSale,
-                title: 'Shop $shop Yogurt Sale / دہی سیل',
-                shop: shop,
-                askRate: true,
-                qtyLabel: 'Yogurt Quantity (kg) / دہی مقدار',
-              ),
-            ),
-            bigButton(
-              'Shop $shop wastage',
+              'Shop wastage / ضیاع',
               Icons.delete,
               () => showEntryDialog(
                 context,
                 s,
                 date,
                 type: EType.wastage,
-                title: 'Shop $shop wastage',
+                title: 'Shop wastage / ضیاع',
                 shop: shop,
               ),
             ),
@@ -2203,7 +2954,7 @@ class ShopsTab extends StatelessWidget {
               date,
               dest: 'shop$shop',
               shop: shop,
-              title: 'Shop $shop Expenses / خرچے',
+              title: 'Shop Expenses / خرچے',
             ),
           ],
         ),
@@ -2213,23 +2964,78 @@ class ShopsTab extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    return ShopMenuPage(
+      showAppBar: false,
+      milkSubtitle: 'Shop Milk / شاپ دودھ',
+      dahiSubtitle: 'Yogurt / دہی',
+      onMilk: () => Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: (_) => Scaffold(
+            appBar: AppBar(title: const Text('Shop Milk / شاپ دودھ')),
+            body: AnimatedBuilder(
+              animation: store,
+              builder: (_, _) => milkPage(context),
+            ),
+          ),
+        ),
+      ),
+      onDahi: () => Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: (_) => Scaffold(
+            appBar: AppBar(title: const Text('Yogurt / دہی')),
+            body: AnimatedBuilder(
+              animation: store,
+              builder: (_, _) => dahiPage(context),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget milkPage(BuildContext context) {
     final s = store;
     final list = s
         .onDate(date)
         .where(
           (e) =>
               e.type == EType.shopSale ||
-              e.type == EType.dahiSale ||
-              e.type == EType.dahiMade ||
               e.type == EType.wastage ||
-              e.type == EType.expense,
+              (e.type == EType.expense && e.dest == 'shop1'),
         )
         .toList();
     return ListView(
       padding: const EdgeInsets.all(12),
       children: [
         shopSection(context, 1),
-        shopSection(context, 2),
+        Wrap(
+          spacing: 10,
+          children: [
+            SmallIconButton(
+              icon: Icons.lock_clock,
+              label: 'Day Close',
+              urduLabel: 'دن بند',
+              onTap: () => showDayClose(context, s, date),
+            ),
+          ],
+        ),
+        const SizedBox(height: 8),
+        entryList(context, s, list),
+      ],
+    );
+  }
+
+  Widget dahiPage(BuildContext context) {
+    final s = store;
+    final list = s
+        .onDate(date)
+        .where((e) => e.type == EType.dahiSale || e.type == EType.dahiMade)
+        .toList();
+    return ListView(
+      padding: const EdgeInsets.all(12),
+      children: [
         Card(
           child: Padding(
             padding: const EdgeInsets.all(12),
@@ -2272,7 +3078,7 @@ class ShopsTab extends StatelessWidget {
                       s,
                       date,
                       type: EType.dahiSale,
-                      title: 'Shop 1 Yogurt Sale / دہی سیل',
+                      title: 'Shop Yogurt Sale / دہی سیل',
                       shop: 1,
                       askRate: true,
                       qtyLabel: 'Yogurt Quantity (kg) / دہی مقدار',
@@ -2319,8 +3125,42 @@ class ShopsTab extends StatelessWidget {
             ),
           ),
         ),
+        Builder(
+          builder: (_) {
+            final batches = dahiBatches(
+              s.entries.map((e) => ExtraEntry.fromMap(e.toJson())).toList(),
+              DateTime.parse(date),
+            ).where((b) => b.remainingKg > 0).toList();
+            if (batches.isEmpty) return const SizedBox.shrink();
+            return Card(
+              child: Padding(
+                padding: const EdgeInsets.all(12),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      'Dahi Batch / Expiry',
+                      style: TextStyle(
+                        fontWeight: FontWeight.w900,
+                        color: kGreen,
+                      ),
+                    ),
+                    for (final b in batches)
+                      Text(
+                        '${b.madeDate} • ${fmtKg(b.remainingKg)} • expiry ${b.expiryDate} ${b.state.name}',
+                        style: TextStyle(
+                          fontWeight: FontWeight.w800,
+                          color: b.state.name == 'expired' ? Colors.red : kInk,
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            );
+          },
+        ),
         const SizedBox(height: 8),
-        entryList(s, list),
+        entryList(context, s, list),
       ],
     );
   }
@@ -2328,10 +3168,20 @@ class ShopsTab extends StatelessWidget {
 
 // ---------------- Khata tab ----------------
 
-class KhataTab extends StatelessWidget {
+class KhataTab extends StatefulWidget {
   const KhataTab({super.key, required this.store, required this.date});
   final DairyStore store;
   final String date;
+  @override
+  State<KhataTab> createState() => _KhataTabState();
+}
+
+class _KhataTabState extends State<KhataTab> {
+  DairyStore get store => widget.store;
+  String get date => widget.date;
+  String query = '';
+  KhataFilter filter = KhataFilter.all;
+  bool showArchived = false;
 
   void addCustomer(BuildContext context) {
     final nameCtl = TextEditingController();
@@ -2472,6 +3322,15 @@ class KhataTab extends StatelessWidget {
                     openingBalance: parseNum(balCtl.text) ?? 0,
                     dailyQty: q,
                   );
+                  if (store.isDuplicateCustomer(
+                    name: customer.name,
+                    phone: customer.phone,
+                  )) {
+                    setSt(
+                      () => error = 'Duplicate customer / یہ کسٹمر پہلے سے ہے',
+                    );
+                    return;
+                  }
                   store.addCustomer(customer);
                   if (q > 0) {
                     store.addEntry(
@@ -2499,6 +3358,14 @@ class KhataTab extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final s = store;
+    final summaries = filterKhata(
+      customers: s.customers,
+      entries: s.entries,
+      today: date,
+      query: query,
+      filter: filter,
+      includeArchived: showArchived,
+    );
     return ListView(
       padding: const EdgeInsets.all(12),
       children: [
@@ -2513,7 +3380,7 @@ class KhataTab extends StatelessWidget {
               const Icon(Icons.account_balance_wallet, color: kGold),
               const SizedBox(width: 10),
               const Text(
-                'Total baqaya',
+                'Total Due / کل بقایا',
                 style: TextStyle(color: Colors.white, fontSize: 16),
               ),
               const Spacer(),
@@ -2528,68 +3395,57 @@ class KhataTab extends StatelessWidget {
             ],
           ),
         ),
-        bigButton(
-          'Add New Customer / نیا کسٹمر شامل کریں',
-          Icons.person_add,
-          () => addCustomer(context),
+        const SizedBox(height: 10),
+        TextField(
+          decoration: const InputDecoration(
+            labelText: 'Search Name / Number — تلاش',
+            prefixIcon: Icon(Icons.search),
+            border: OutlineInputBorder(),
+          ),
+          onChanged: (v) => setState(() => query = v),
         ),
         const SizedBox(height: 8),
-        if (s.customers.isEmpty)
-          const Text(
-            'No customer yet. Add a new customer. / ابھی کوئی کسٹمر نہیں۔',
+        Wrap(
+          spacing: 8,
+          children: [
+            for (final f in KhataFilter.values)
+              ChoiceChip(
+                label: Text(f.label),
+                selected: filter == f,
+                onSelected: (_) => setState(() => filter = f),
+              ),
+            SmallIconButton(
+              icon: Icons.person_add,
+              label: 'New Customer',
+              urduLabel: 'نیا کسٹمر',
+              onTap: () => addCustomer(context),
+            ),
+            SmallIconButton(
+              icon: Icons.table_chart,
+              label: 'Excel CSV',
+              urduLabel: 'ایکسل',
+              onTap: () => shareExport(context, customersExportFile(s)),
+            ),
+          ],
+        ),
+        const SizedBox(height: 10),
+        if (summaries.isEmpty) const Text('No customer / کوئی کسٹمر نہیں'),
+        GridView.builder(
+          shrinkWrap: true,
+          physics: const NeverScrollableScrollPhysics(),
+          gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+            crossAxisCount: 2,
+            mainAxisSpacing: 10,
+            crossAxisSpacing: 10,
+            childAspectRatio: 0.82,
           ),
-        for (final c
-            in ([...s.customers]..sort(
-              (a, b) => s
-                  .customerBalance(b.id, date)
-                  .compareTo(s.customerBalance(a.id, date)),
-            )))
-          Card(
-            child: ListTile(
-              leading: CircleAvatar(
-                backgroundColor: kGoldSoft,
-                child: Text(
-                  c.name.characters.first.toUpperCase(),
-                  style: const TextStyle(
-                    color: kGreen,
-                    fontWeight: FontWeight.w900,
-                  ),
-                ),
-              ),
-              title: Text(
-                c.name,
-                style: const TextStyle(fontWeight: FontWeight.w800),
-              ),
-              subtitle: Text(
-                'Rate / ریٹ ${c.rate.toStringAsFixed(0)} • ${c.phone}\n'
-                'Total Milk / کل دودھ: ${fmtKg(s.customerTotalMilk(c.id, date))} • '
-                '${fmtRs(s.customerTotalAmount(c.id, date))}\n'
-                'Paid / وصول: ${fmtRs(s.customerTotalPaid(c.id, date))}'
-                '${c.dailyQty > 0 ? ' • Fixed ${fmtKg(c.dailyQty)}/day' : ''}${c.paused ? ' • PAUSED / چھٹی' : ''}',
-                style: const TextStyle(fontWeight: FontWeight.w700),
-              ),
-              isThreeLine: true,
-              trailing: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                crossAxisAlignment: CrossAxisAlignment.end,
-                children: [
-                  Text(
-                    fmtKg(s.customerTotalMilk(c.id, date)),
-                    style: const TextStyle(
-                      fontSize: 16,
-                      fontWeight: FontWeight.w900,
-                      color: kGreen,
-                    ),
-                  ),
-                  Text(
-                    fmtRs(s.customerBalance(c.id, date)),
-                    style: const TextStyle(
-                      fontSize: 15,
-                      fontWeight: FontWeight.w900,
-                    ),
-                  ),
-                ],
-              ),
+          itemCount: summaries.length,
+          itemBuilder: (_, i) {
+            final sum = summaries[i];
+            final c = sum.customer;
+            return KhataBox(
+              summary: sum,
+              motionIndex: i,
               onTap: () => Navigator.push(
                 context,
                 MaterialPageRoute(
@@ -2597,11 +3453,153 @@ class KhataTab extends StatelessWidget {
                       CustomerPage(store: s, customer: c, date: date),
                 ),
               ),
-            ),
-          ),
+              onAddMilk: () {
+                final yesterday = dateKey(
+                  DateTime.parse(date).subtract(const Duration(days: 1)),
+                );
+                final kal = s.entries
+                    .where(
+                      (e) =>
+                          e.customerId == c.id &&
+                          e.type == EType.khataSale &&
+                          e.date == yesterday,
+                    )
+                    .fold(0.0, (a, e) => a + e.qty);
+                showEntryDialog(
+                  context,
+                  s,
+                  date,
+                  type: EType.khataSale,
+                  title: 'Milk for ${c.name} / دودھ',
+                  customerId: c.id,
+                  askRate: true,
+                  askSession: true,
+                  initialQty: kal > 0 ? kal : c.dailyQty,
+                );
+              },
+              onReceivePayment: () => showEntryDialog(
+                context,
+                s,
+                date,
+                type: EType.payment,
+                title: '${c.name} payment',
+                customerId: c.id,
+                askAmount: true,
+              ),
+              onWhatsApp: c.phone.isEmpty
+                  ? null
+                  : () => openWhatsApp(
+                      c.phone,
+                      khataReminderText(
+                        customer: c,
+                        balance: sum.balance,
+                        udhaarDays: sum.udhaarDays,
+                      ),
+                    ),
+            );
+          },
+        ),
       ],
     );
   }
+}
+
+void editCustomerDialog(BuildContext context, DairyStore s, Customer c) {
+  final name = TextEditingController(text: c.name);
+  final phone = TextEditingController(text: c.phone);
+  final rate = TextEditingController(text: c.rate.toStringAsFixed(0));
+  final bal = TextEditingController(text: c.openingBalance.toStringAsFixed(0));
+  final daily = TextEditingController(text: c.dailyQty.toStringAsFixed(1));
+  String? error;
+  showDialog(
+    context: context,
+    builder: (ctx) => StatefulBuilder(
+      builder: (ctx, setSt) => AlertDialog(
+        title: const Text('Edit Customer / کسٹمر ترمیم'),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(
+                controller: name,
+                decoration: const InputDecoration(labelText: 'Name / نام'),
+              ),
+              TextField(
+                controller: phone,
+                keyboardType: TextInputType.phone,
+                decoration: const InputDecoration(
+                  labelText: 'WhatsApp / واٹس ایپ',
+                ),
+              ),
+              TextField(
+                controller: rate,
+                keyboardType: TextInputType.number,
+                decoration: const InputDecoration(
+                  labelText: 'Rate Rs/kg / ریٹ',
+                ),
+              ),
+              TextField(
+                controller: bal,
+                keyboardType: TextInputType.number,
+                decoration: const InputDecoration(
+                  labelText: 'Opening Balance / پچھلا بقایا',
+                ),
+              ),
+              TextField(
+                controller: daily,
+                keyboardType: TextInputType.number,
+                decoration: const InputDecoration(
+                  labelText: 'Daily Fixed kg / روزانہ فکس',
+                ),
+              ),
+              if (error != null)
+                Text(
+                  error!,
+                  style: const TextStyle(
+                    color: Colors.red,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () {
+              final r = parseNum(rate.text);
+              if (name.text.trim().isEmpty || r == null || r <= 0) {
+                setSt(() => error = 'Name aur rate theek likhein');
+                return;
+              }
+              if (s.isDuplicateCustomer(
+                name: name.text.trim(),
+                phone: phone.text.trim(),
+                excludeId: c.id,
+              )) {
+                setSt(() => error = 'Duplicate customer / یہ کسٹمر پہلے سے ہے');
+                return;
+              }
+              s.updateCustomer(
+                c.copyWith(
+                  name: name.text.trim(),
+                  phone: phone.text.trim(),
+                  rate: r,
+                  openingBalance: parseNum(bal.text) ?? 0,
+                  dailyQty: parseNum(daily.text) ?? 0,
+                ),
+              );
+              Navigator.pop(ctx);
+            },
+            child: const Text('Save / محفوظ'),
+          ),
+        ],
+      ),
+    ),
+  );
 }
 
 class CustomerPage extends StatelessWidget {
@@ -2621,11 +3619,10 @@ class CustomerPage extends StatelessWidget {
       animation: store,
       builder: (_, _) {
         final s = store;
-        final list =
-            s.entries.where((e) => e.customerId == customer.id).toList()
-              ..sort((a, b) => b.date.compareTo(a.date));
+        final cust = s.customerById(customer.id) ?? customer;
+        final hisaab = dateWiseHisaab(customer: cust, entries: s.entries);
         return Scaffold(
-          appBar: AppBar(title: Text(customer.name)),
+          appBar: AppBar(title: Text(cust.name)),
           body: ListView(
             padding: const EdgeInsets.all(12),
             children: [
@@ -2637,7 +3634,7 @@ class CustomerPage extends StatelessWidget {
                     children: [
                       Text(
                         'Total Milk / کل دودھ: '
-                        '${fmtKg(s.customerTotalMilk(customer.id, date))}',
+                        '${fmtKg(s.customerTotalMilk(cust.id, date))}',
                         style: const TextStyle(
                           fontSize: 19,
                           fontWeight: FontWeight.w900,
@@ -2646,22 +3643,22 @@ class CustomerPage extends StatelessWidget {
                       ),
                       const SizedBox(height: 6),
                       Text(
-                        'Rate / ریٹ: Rs ${customer.rate.toStringAsFixed(0)}/kg',
+                        'Rate / ریٹ: Rs ${cust.rate.toStringAsFixed(0)}/kg',
                         style: const TextStyle(fontWeight: FontWeight.w800),
                       ),
                       Text(
                         'Total Amount / کل رقم: '
-                        '${fmtRs(s.customerTotalAmount(customer.id, date))}',
+                        '${fmtRs(s.customerTotalAmount(cust.id, date))}',
                         style: const TextStyle(fontWeight: FontWeight.w800),
                       ),
                       Text(
                         'Paid / وصول: '
-                        '${fmtRs(s.customerTotalPaid(customer.id, date))}',
+                        '${fmtRs(s.customerTotalPaid(cust.id, date))}',
                         style: const TextStyle(fontWeight: FontWeight.w800),
                       ),
                       Text(
                         'Balance Due / بقایا: '
-                        '${fmtRs(s.customerBalance(customer.id, date))}',
+                        '${fmtRs(s.customerBalance(cust.id, date))}',
                         style: const TextStyle(
                           fontSize: 18,
                           fontWeight: FontWeight.w900,
@@ -2671,120 +3668,140 @@ class CustomerPage extends StatelessWidget {
                   ),
                 ),
               ),
-              bigButton(
-                'Give Milk (Khata) / دودھ دیا',
-                Icons.local_drink,
-                () => showEntryDialog(
-                  context,
-                  s,
-                  date,
-                  type: EType.khataSale,
-                  title: 'Milk for ${customer.name} / دودھ',
-                  customerId: customer.id,
-                  askRate: true,
-                  askSession: true,
-                  initialQty: customer.dailyQty,
-                ),
-              ),
-              bigButton(
-                'Give Yogurt (Khata) / دہی دی',
-                Icons.icecream,
-                () => showEntryDialog(
-                  context,
-                  s,
-                  date,
-                  type: EType.dahiSale,
-                  title: 'Yogurt for ${customer.name} / دہی',
-                  customerId: customer.id,
-                  askRate: true,
-                  qtyLabel: 'Yogurt Quantity (kg) / دہی مقدار',
-                ),
-              ),
-              bigButton(
-                'Receive Payment / ادائیگی وصول',
-                Icons.payments,
-                () => showEntryDialog(
-                  context,
-                  s,
-                  date,
-                  type: EType.payment,
-                  title: '${customer.name} payment',
-                  customerId: customer.id,
-                  askAmount: true,
-                ),
-              ),
-              bigButton(
-                customer.paused
-                    ? 'Resume Customer / دوبارہ شروع'
-                    : 'Pause / Skip (Chhutti) / چھٹی',
-                Icons.pause_circle,
-                () => s.updateCustomer(
-                  Customer(
-                    id: customer.id,
-                    name: customer.name,
-                    phone: customer.phone,
-                    rate: customer.rate,
-                    openingBalance: customer.openingBalance,
-                    dailyQty: customer.dailyQty,
-                    paused: !customer.paused,
-                  ),
-                ),
-              ),
-              if (customer.phone.isNotEmpty) ...[
-                bigButton('Monthly Bill WhatsApp / مہینہ بل', Icons.receipt_long, () {
-                  final end = DateTime.tryParse(date) ?? DateTime.now();
-                  final from = dateKey(end.subtract(const Duration(days: 29)));
-                  final bill =
-                      'Mughal Dairy Milk - Monthly Bill\n'
-                      'Customer: ${customer.name}\nPeriod: $from to $date\n'
-                      'Milk / دودھ: ${fmtKg(s.customerRangeQty(customer.id, from, date))}\n'
-                      'Amount / رقم: ${fmtRs(s.customerRangeAmount(customer.id, from, date))}\n'
-                      'Paid / وصول: ${fmtRs(s.customerRangePaid(customer.id, from, date))}\n'
-                      'Balance Due / بقایا: ${fmtRs(s.customerBalance(customer.id, date))}';
-                  openWhatsApp(customer.phone, bill);
-                }),
-                bigButton(
-                  'Payment Reminder WhatsApp / ادائیگی یاد دہانی',
-                  Icons.notifications,
-                  () {
-                    openWhatsApp(
-                      customer.phone,
-                      'Assalam o Alaikum ${customer.name}, Mughal Dairy Milk ka baqaya '
-                      '${fmtRs(s.customerBalance(customer.id, date))} hai. Meharbani karke ada kar dein. Shukriya.',
-                    );
-                  },
-                ),
-              ],
-              if (customer.phone.isNotEmpty)
-                bigButton('Send WhatsApp Bill / واٹس ایپ بل بھیجیں', Icons.chat, () {
-                  final bill =
-                      'Mughal Dairy Milk\n'
-                      'Customer: ${customer.name}\n'
-                      'Date: $date\n'
-                      'Total Milk / کل دودھ: ${fmtKg(s.customerTotalMilk(customer.id, date))}\nBalance Due / بقایا: ${fmtRs(s.customerBalance(customer.id, date))}';
-                  openWhatsApp(customer.phone, bill);
-                }),
-              const SizedBox(height: 8),
-              for (final e in list)
-                Card(
-                  child: ListTile(
-                    title: Text('${e.date} • ${entryTitle(s, e)}'),
-                    trailing: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text(
-                          e.type == EType.payment
-                              ? '- ${fmtRs(e.total)}'
-                              : '${fmtKg(e.qty)} • ${fmtRs(e.total)}',
-                          style: const TextStyle(fontWeight: FontWeight.w900),
-                        ),
-                        IconButton(
-                          icon: const Icon(Icons.delete_outline),
-                          onPressed: () => s.deleteEntry(e.id),
-                        ),
-                      ],
+              Wrap(
+                spacing: 10,
+                runSpacing: 8,
+                children: [
+                  SmallIconButton(
+                    icon: Icons.local_drink,
+                    label: '+ Milk',
+                    urduLabel: 'دودھ دیا',
+                    onTap: () => showEntryDialog(
+                      context,
+                      s,
+                      date,
+                      type: EType.khataSale,
+                      title: 'Milk for ${cust.name} / دودھ',
+                      customerId: cust.id,
+                      askRate: true,
+                      askSession: true,
+                      initialQty: cust.dailyQty,
                     ),
                   ),
+                  SmallIconButton(
+                    icon: Icons.icecream,
+                    label: '+ Yogurt',
+                    urduLabel: 'دہی دی',
+                    onTap: () => showEntryDialog(
+                      context,
+                      s,
+                      date,
+                      type: EType.dahiSale,
+                      title: 'Yogurt for ${cust.name} / دہی',
+                      customerId: cust.id,
+                      askRate: true,
+                      qtyLabel: 'Yogurt Quantity (kg) / دہی مقدار',
+                    ),
+                  ),
+                  SmallIconButton(
+                    icon: Icons.payments,
+                    label: 'Rs Payment',
+                    urduLabel: 'ادائیگی وصول',
+                    onTap: () => showEntryDialog(
+                      context,
+                      s,
+                      date,
+                      type: EType.payment,
+                      title: '${cust.name} payment',
+                      customerId: cust.id,
+                      askAmount: true,
+                    ),
+                  ),
+                  SmallIconButton(
+                    icon: Icons.edit,
+                    label: 'Edit',
+                    urduLabel: 'ترمیم',
+                    onTap: () => editCustomerDialog(context, s, cust),
+                  ),
+                  SmallIconButton(
+                    icon: cust.archived ? Icons.unarchive : Icons.archive,
+                    label: cust.archived ? 'Unarchive' : 'Archive',
+                    urduLabel: 'محفوظ',
+                    onTap: () =>
+                        s.archiveCustomer(cust.id, archived: !cust.archived),
+                  ),
+                  SmallIconButton(
+                    icon: cust.paused ? Icons.play_circle : Icons.pause_circle,
+                    label: cust.paused ? 'Resume' : 'Pause',
+                    urduLabel: 'چھٹی',
+                    onTap: () =>
+                        s.updateCustomer(cust.copyWith(paused: !cust.paused)),
+                  ),
+                  if (cust.phone.isNotEmpty) ...[
+                    SmallIconButton(
+                      icon: Icons.receipt_long,
+                      label: 'Statement',
+                      urduLabel: 'حساب واٹس ایپ',
+                      onTap: () => openWhatsApp(
+                        cust.phone,
+                        customerStatementText(
+                          customer: cust,
+                          entries: s.entries,
+                        ),
+                      ),
+                    ),
+                    SmallIconButton(
+                      icon: Icons.notifications,
+                      label: 'Reminder',
+                      urduLabel: 'یاد دہانی',
+                      onTap: () {
+                        final sum = summarizeCustomer(
+                          cust,
+                          s.entries,
+                          upToDate: date,
+                        );
+                        openWhatsApp(
+                          cust.phone,
+                          khataReminderText(
+                            customer: cust,
+                            balance: sum.balance,
+                            udhaarDays: sum.udhaarDays,
+                          ),
+                        );
+                      },
+                    ),
+                    SmallIconButton(
+                      icon: Icons.share,
+                      label: 'Share File',
+                      urduLabel: 'فائل بھیجیں',
+                      onTap: () =>
+                          shareExport(context, customerStatementFile(s, cust)),
+                    ),
+                  ],
+                ],
+              ),
+              const SizedBox(height: 10),
+              for (final (i, h) in hisaab.indexed)
+                DateHisaabBox(
+                  hisaab: h,
+                  motionIndex: i,
+                  onMilkTap: h.milkEntries.isEmpty
+                      ? null
+                      : () => editEntry(context, s, h.milkEntries.first),
+                  onDahiTap: h.dahiEntries.isEmpty
+                      ? null
+                      : () => editEntry(context, s, h.dahiEntries.first),
+                  onPaymentTap: h.paymentEntries.isEmpty
+                      ? null
+                      : () => editEntry(context, s, h.paymentEntries.first),
+                  onTap: () {
+                    final all = [
+                      ...h.milkEntries,
+                      ...h.dahiEntries,
+                      ...h.paymentEntries,
+                    ];
+                    if (all.isNotEmpty) editEntry(context, s, all.first);
+                  },
                 ),
             ],
           ),
@@ -2793,7 +3810,6 @@ class CustomerPage extends StatelessWidget {
     );
   }
 }
-
 // ---------------- Report tab ----------------
 
 class ReportTab extends StatefulWidget {
@@ -2916,43 +3932,84 @@ class _ReportTabState extends State<ReportTab> {
           ),
         ),
         const SizedBox(height: 12),
-        bigButton(
-          'Send Daily Report Text WhatsApp / روزانہ رپورٹ '
-          '${displayPhone(widget.store.reportWhatsappNumber)} par bhejein / بھیجیں',
-          Icons.chat,
-          () => openWhatsApp(widget.store.reportWhatsappNumber, text),
-        ),
-        bigButton(
-          'Send Daily Report JPG WhatsApp / روزانہ رپورٹ '
-          '${displayPhone(widget.store.reportWhatsappNumber)} par bhejein / بھیجیں',
-          Icons.image,
-          () => sendJpgWhatsApp(),
-        ),
-        bigButton(
-          'Share Report JPG / رپورٹ شیئر کریں',
-          Icons.share,
-          () => shareJpg(),
-        ),
-        bigButton(
-          'Share Report Text / رپورٹ شیئر کریں',
-          Icons.share,
-          () => SharePlus.instance.share(
-            ShareParams(
-              text: text,
-              sharePositionOrigin: shareOriginOf(context),
+        Wrap(
+          spacing: 10,
+          runSpacing: 8,
+          children: [
+            SmallIconButton(
+              icon: Icons.chat,
+              label: 'WhatsApp Text',
+              urduLabel: 'رپورٹ متن',
+              onTap: () =>
+                  openWhatsApp(widget.store.reportWhatsappNumber, text),
             ),
-          ),
-        ),
-        bigButton('Copy Report / رپورٹ کاپی کریں', Icons.copy, () async {
-          await Clipboard.setData(ClipboardData(text: text));
-          if (context.mounted) {
-            ScaffoldMessenger.of(context).showSnackBar(
-              const SnackBar(
-                content: Text('Report copied / رپورٹ کاپی ہو گئی'),
+            SmallIconButton(
+              icon: Icons.image,
+              label: 'WhatsApp JPG',
+              urduLabel: 'رپورٹ تصویر',
+              onTap: () => sendJpgWhatsApp(),
+            ),
+            SmallIconButton(
+              icon: Icons.share,
+              label: 'Share JPG',
+              urduLabel: 'شیئر',
+              onTap: () => shareJpg(),
+            ),
+            SmallIconButton(
+              icon: Icons.share,
+              label: 'Share Text',
+              urduLabel: 'متن شیئر',
+              onTap: () => SharePlus.instance.share(
+                ShareParams(
+                  text: text,
+                  sharePositionOrigin: shareOriginOf(context),
+                ),
               ),
-            );
-          }
-        }),
+            ),
+            SmallIconButton(
+              icon: Icons.copy,
+              label: 'Copy',
+              urduLabel: 'کاپی',
+              onTap: () async {
+                await Clipboard.setData(ClipboardData(text: text));
+                if (context.mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(
+                      content: Text('Report copied / رپورٹ کاپی ہو گئی'),
+                    ),
+                  );
+                }
+              },
+            ),
+            SmallIconButton(
+              icon: Icons.table_chart,
+              label: 'Excel CSV',
+              urduLabel: 'ایکسل',
+              onTap: () =>
+                  shareExport(context, entriesExportFile(widget.store)),
+            ),
+            SmallIconButton(
+              icon: Icons.cloud_upload,
+              label: 'Drive Backup',
+              urduLabel: 'ڈرائیو بیک اپ',
+              onTap: () async {
+                final ok = await DriveSync.enableMidnightBackup(widget.store);
+                if (context.mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(
+                      content: Text(
+                        ok
+                            ? 'Drive backup ON / ڈرائیو بیک اپ آن'
+                            : (DriveSync.statusNotifier.value?.labelEnUr ??
+                                  'Drive connect nahi hua'),
+                      ),
+                    ),
+                  );
+                }
+              },
+            ),
+          ],
+        ),
       ],
     );
   }

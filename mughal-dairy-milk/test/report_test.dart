@@ -118,7 +118,7 @@ void main() {
     expect(
       r,
       contains(
-        'Chiller Out To / چلر سے گیا: Shop 1 40.0 kg, Shop 2 30.0 kg, '
+        'Chiller Out To / چلر سے گیا: Shop 1 40.0 kg, Shop2 purana/history 30.0 kg, '
         'Khata 10.0 kg, Dahi 15.0 kg',
       ),
     );

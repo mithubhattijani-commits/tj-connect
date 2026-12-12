@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project version="4">
+  <component name="ProjectModuleManager">
+    <modules>
+      <module fileurl="file://$PROJECT_DIR$/mughal_dairy_milk.iml" filepath="$PROJECT_DIR$/mughal_dairy_milk.iml" />
+      <module fileurl="file://$PROJECT_DIR$/android/mughal_dairy_milk_android.iml" filepath="$PROJECT_DIR$/android/mughal_dairy_milk_android.iml" />
+    </modules>
+  </component>
+</project>

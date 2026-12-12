@@ -13,7 +13,12 @@ import 'store.dart';
 //   staffEarned / staffBalance (id, monthPrefix)
 // Har staff entry mein customerId = staffId.
 // Advance aur Salary Pay ke saath farm expense mirror bhi banta hai
-// (type expense, dest 'farm') taake kharcha farm hisab mein aaye.
+// (type expense, dest 'farm', id = entryId+'-expense', refId = entryId)
+// taake kharcha farm hisab mein aaye. Entry tile tap = edit dialog
+// (amount/date/note ya attendance status/date) via store.updateEntry;
+// mirror expense bhi saath update/delete hota hai. Purani entries ka
+// mirror random id par tha: woh sirf tab chhoota hai jab amount+date+
+// staff se exactly ek match mile (warna note snackbar mein).
 
 const _green = Color(0xFF0B3D2E);
 const _gold = Color(0xFFC9A227);
@@ -76,14 +81,11 @@ class StaffCard extends StatelessWidget {
                       ),
                     ),
                   ),
-                  FilledButton.icon(
-                    onPressed: () => _showStaffDialog(context),
-                    style: FilledButton.styleFrom(
-                      backgroundColor: _green,
-                      foregroundColor: Colors.white,
-                    ),
-                    icon: const Icon(Icons.person_add, size: 18, color: _gold),
-                    label: const Text('Add Staff / عملہ شامل کریں'),
+                  _smallBtn(
+                    Icons.person_add,
+                    'Add Staff\nعملہ شامل',
+                    filled: true,
+                    onTap: () => _showStaffDialog(context),
                   ),
                 ],
               ),
@@ -169,13 +171,19 @@ class StaffCard extends StatelessWidget {
                 ),
               ),
               IconButton(
+                visualDensity: VisualDensity.compact,
                 tooltip: 'Edit / تبدیل کریں',
-                icon: const Icon(Icons.edit_outlined, color: _green),
+                icon: const Icon(Icons.edit_outlined, size: 20, color: _green),
                 onPressed: () => _showStaffDialog(context, existing: s),
               ),
               IconButton(
+                visualDensity: VisualDensity.compact,
                 tooltip: 'Delete / ختم کریں',
-                icon: const Icon(Icons.delete_outline, color: Colors.red),
+                icon: const Icon(
+                  Icons.delete_outline,
+                  size: 20,
+                  color: Colors.red,
+                ),
                 onPressed: () => _confirmDelete(context, s),
               ),
             ],
@@ -213,39 +221,311 @@ class StaffCard extends StatelessWidget {
               ),
             ),
           ],
+          if (_attendanceCount(s.id, date) > 1) ...[
+            const SizedBox(height: 8),
+            Text(
+              'Warning: attendance marked '
+              '${_attendanceCount(s.id, date)} times today — '
+              'edit/delete extra entries below so days are not '
+              'double-counted.\n'
+              'خبردار: آج حاضری ${_attendanceCount(s.id, date)} بار لگی ہے — '
+              'نیچے سے اضافی انٹری تبدیل/حذف کریں تاکہ دن دو بار نہ گنے جائیں۔',
+              style: const TextStyle(
+                color: Colors.red,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ],
           const SizedBox(height: 10),
           Wrap(
             spacing: 8,
             runSpacing: 8,
             children: [
-              OutlinedButton.icon(
-                onPressed: () => _showAttendanceDialog(context, s),
-                style: OutlinedButton.styleFrom(
-                  foregroundColor: _green,
-                  side: const BorderSide(color: _green),
-                ),
-                icon: const Icon(Icons.fact_check_outlined, size: 18),
-                label: const Text('Attendance / حاضری'),
+              _smallBtn(
+                Icons.fact_check_outlined,
+                'Attendance\nحاضری',
+                filled: false,
+                onTap: () => _showAttendanceDialog(context, s),
               ),
-              FilledButton.icon(
-                onPressed: () => _showMoneyDialog(context, s, isAdvance: true),
-                style: FilledButton.styleFrom(
-                  backgroundColor: _gold,
-                  foregroundColor: _ink,
-                ),
-                icon: const Icon(Icons.payments_outlined, size: 18),
-                label: const Text('Advance / ایڈوانس دیں'),
+              _smallBtn(
+                Icons.payments_outlined,
+                'Advance\nایڈوانس',
+                filled: false,
+                onTap: () => _showMoneyDialog(context, s, isAdvance: true),
               ),
-              FilledButton.icon(
-                onPressed: () => _showMoneyDialog(context, s, isAdvance: false),
-                style: FilledButton.styleFrom(
-                  backgroundColor: _green,
-                  foregroundColor: Colors.white,
-                ),
-                icon: const Icon(Icons.account_balance_wallet, size: 18),
-                label: const Text('Salary Pay / تنخواہ دیں'),
+              _smallBtn(
+                Icons.account_balance_wallet,
+                'Salary Pay\nتنخواہ',
+                filled: true,
+                onTap: () => _showMoneyDialog(context, s, isAdvance: false),
               ),
             ],
+          ),
+          ..._entriesList(context, s, month),
+        ],
+      ),
+    );
+  }
+
+  Widget _smallBtn(
+    IconData icon,
+    String label, {
+    required bool filled,
+    required VoidCallback onTap,
+  }) {
+    return InkWell(
+      borderRadius: BorderRadius.circular(12),
+      onTap: onTap,
+      child: Container(
+        width: 84,
+        padding: const EdgeInsets.symmetric(vertical: 8),
+        decoration: BoxDecoration(
+          color: filled ? _green : _goldSoft.withValues(alpha: 0.6),
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: _gold, width: 1.2),
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icon, size: 22, color: filled ? _gold : _green),
+            const SizedBox(height: 2),
+            Text(
+              label,
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                fontSize: 11,
+                height: 1.15,
+                fontWeight: FontWeight.w800,
+                color: filled ? Colors.white : _green,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  int _attendanceCount(String staffId, String d) => store.entries
+      .where(
+        (e) =>
+            e.date == d &&
+            e.type == EType.attendance &&
+            e.customerId == staffId,
+      )
+      .length;
+
+  /// Is month ki staff entries (advance/salary/attendance), nayi pehle.
+  /// Tile tap = edit, chhote edit/delete icon buttons.
+  List<Widget> _entriesList(BuildContext context, Staff s, String month) {
+    final list =
+        store.entries
+            .where(
+              (e) =>
+                  e.customerId == s.id &&
+                  e.date.startsWith(month) &&
+                  (e.type == EType.staffAdvance ||
+                      e.type == EType.staffSalary ||
+                      e.type == EType.attendance),
+            )
+            .toList()
+          ..sort((a, b) {
+            final d = b.date.compareTo(a.date);
+            return d != 0 ? d : b.createdAt.compareTo(a.createdAt);
+          });
+    if (list.isEmpty) return const [];
+    return [
+      const SizedBox(height: 12),
+      const Text(
+        'This Month Entries / اس مہینے کی انٹریز '
+        '(tap to edit / تبدیل کے لیے دبائیں)',
+        style: TextStyle(fontWeight: FontWeight.w800, color: _green),
+      ),
+      for (final e in list) _entryTile(context, s, e),
+    ];
+  }
+
+  Widget _entryTile(BuildContext context, Staff s, DairyEntry e) {
+    final (icon, title) = switch (e.type) {
+      EType.staffAdvance => (
+        Icons.payments_outlined,
+        'Advance / ایڈوانس  ${_rs(e.total)}',
+      ),
+      EType.staffSalary => (
+        Icons.account_balance_wallet,
+        'Salary / تنخواہ  ${_rs(e.total)}',
+      ),
+      _ => (
+        Icons.fact_check_outlined,
+        'Attendance / حاضری  ${_statusLabel(e.dest ?? '')} '
+            '(${_days(e.qty)} day / دن)',
+      ),
+    };
+    final sub = [
+      e.date,
+      if (e.note.trim().isNotEmpty && e.type != EType.attendance) e.note.trim(),
+    ].join(' • ');
+    // Material: staff box ke safed DecoratedBox ke andar ListTile ka
+    // ink splash/assert theek rahe.
+    return Material(
+      type: MaterialType.transparency,
+      child: ListTile(
+        dense: true,
+        contentPadding: EdgeInsets.zero,
+        onTap: () => _editEntry(context, s, e),
+        leading: CircleAvatar(
+          radius: 16,
+          backgroundColor: _goldSoft,
+          child: Icon(icon, size: 16, color: _green),
+        ),
+        title: Text(title, style: const TextStyle(fontWeight: FontWeight.w900)),
+        subtitle: Text(
+          sub,
+          style: const TextStyle(fontWeight: FontWeight.w700),
+        ),
+        trailing: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            IconButton(
+              visualDensity: VisualDensity.compact,
+              tooltip: 'Edit / تبدیل کریں',
+              icon: const Icon(Icons.edit_outlined, size: 20, color: _green),
+              onPressed: () => _editEntry(context, s, e),
+            ),
+            IconButton(
+              visualDensity: VisualDensity.compact,
+              tooltip: 'Delete / حذف کریں',
+              icon: const Icon(
+                Icons.delete_outline,
+                size: 20,
+                color: Colors.red,
+              ),
+              onPressed: () => _confirmDeleteEntry(context, s, e),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  void _editEntry(BuildContext context, Staff s, DairyEntry e) {
+    if (e.type == EType.attendance) {
+      _showAttendanceDialog(context, s, existing: e);
+    } else {
+      _showMoneyDialog(
+        context,
+        s,
+        isAdvance: e.type == EType.staffAdvance,
+        existing: e,
+      );
+    }
+  }
+
+  /// Advance/salary ka mirror farm-expense. Nayi entries: id
+  /// `'<id>-expense'` ya refId. Purani: amount+date+staff+note-prefix se
+  /// exactly ek match ho tab hi (ambiguous ho to null, galat expense
+  /// nahi chhoona).
+  DairyEntry? _mirrorOf(DairyEntry e) {
+    for (final x in store.entries) {
+      if (x.id == '${e.id}-expense' || x.refId == e.id) return x;
+    }
+    final prefix = e.type == EType.staffAdvance
+        ? 'Staff Advance'
+        : 'Staff Salary';
+    final matches = store.entries
+        .where(
+          (x) =>
+              x.type == EType.expense &&
+              x.dest == 'farm' &&
+              x.customerId == e.customerId &&
+              x.date == e.date &&
+              x.total == e.total &&
+              x.note.startsWith(prefix),
+        )
+        .toList();
+    return matches.length == 1 ? matches.single : null;
+  }
+
+  DairyEntry _copy(
+    DairyEntry e, {
+    String? id,
+    String? refId,
+    String? date,
+    double? qty,
+    double? amount,
+    String? dest,
+    String? note,
+  }) => DairyEntry(
+    id: id ?? e.id,
+    date: date ?? e.date,
+    type: e.type,
+    qty: qty ?? e.qty,
+    rate: e.rate,
+    amount: amount ?? e.amount,
+    shop: e.shop,
+    customerId: e.customerId,
+    dest: dest ?? e.dest,
+    session: e.session,
+    milkUsed: e.milkUsed,
+    note: note ?? e.note,
+    createdAt: e.createdAt,
+    updatedAt: e.updatedAt,
+    payMode: e.payMode,
+    refId: refId ?? e.refId,
+  );
+
+  void _confirmDeleteEntry(BuildContext context, Staff s, DairyEntry e) {
+    final isMoney = e.type != EType.attendance;
+    showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text(
+          'Delete Entry? / انٹری حذف کریں؟',
+          style: TextStyle(color: _green, fontWeight: FontWeight.w800),
+        ),
+        content: Text(
+          isMoney
+              ? 'This entry (${_rs(e.total)}, ${e.date}) and its farm '
+                    'expense will both be deleted.\n'
+                    'یہ انٹری اور اس کا فارم خرچہ دونوں حذف ہو جائیں گے۔'
+              : 'This attendance (${e.date}) will be deleted.\n'
+                    'یہ حاضری انٹری حذف ہو جائے گی۔',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Cancel / منسوخ'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: Colors.red,
+              foregroundColor: Colors.white,
+            ),
+            onPressed: () {
+              final mirror = isMoney ? _mirrorOf(e) : null;
+              store.deleteEntry(e.id);
+              if (mirror != null) store.deleteEntry(mirror.id);
+              Navigator.pop(ctx);
+              if (!context.mounted) return;
+              ScaffoldMessenger.of(context).showSnackBar(
+                SnackBar(
+                  content: const Text('Entry deleted / انٹری حذف ہو گئی'),
+                  action: SnackBarAction(
+                    label: 'Undo / واپس',
+                    // Naya id: purana delete-tombstone mein hai.
+                    onPressed: () {
+                      final nid = _newId();
+                      store.addEntry(_copy(e, id: nid));
+                      if (mirror != null) {
+                        store.addEntry(
+                          _copy(mirror, id: '$nid-expense', refId: nid),
+                        );
+                      }
+                    },
+                  ),
+                ),
+              );
+            },
+            child: const Text('Delete / حذف'),
           ),
         ],
       ),
@@ -436,9 +716,13 @@ class StaffCard extends StatelessWidget {
 
   // ---------------- Attendance ----------------
 
-  void _showAttendanceDialog(BuildContext context, Staff s) {
-    String entryDate = date;
-    final current = _attendanceStatus(s.id);
+  void _showAttendanceDialog(
+    BuildContext context,
+    Staff s, {
+    DairyEntry? existing,
+  }) {
+    String entryDate = existing?.date ?? date;
+    String? error;
     const options = <(String, double, String, IconData)>[
       ('present', 1, 'Present / حاضر', Icons.check_circle),
       ('half', 0.5, 'Half Day / آدھا دن', Icons.brightness_6),
@@ -447,66 +731,139 @@ class StaffCard extends StatelessWidget {
     showDialog<void>(
       context: context,
       builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setSt) => AlertDialog(
-          title: Text(
-            'Attendance / حاضری — ${s.name}',
-            style: const TextStyle(color: _green, fontWeight: FontWeight.w800),
-          ),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              EntryDateField(
-                date: entryDate,
-                onChanged: (d) => setSt(() => entryDate = d),
+        builder: (ctx, setSt) {
+          // Chuni hui date par pehle se lagi attendance (edit wali
+          // entry khud nahi) — double count rokne ke liye.
+          final others = store.entries
+              .where(
+                (e) =>
+                    e.date == entryDate &&
+                    e.type == EType.attendance &&
+                    e.customerId == s.id &&
+                    e.id != existing?.id,
+              )
+              .toList();
+          final current =
+              existing?.dest ?? (others.isEmpty ? null : others.first.dest);
+          return AlertDialog(
+            title: Text(
+              existing == null
+                  ? 'Attendance / حاضری — ${s.name}'
+                  : 'Edit Attendance / حاضری تبدیل کریں — ${s.name}',
+              style: const TextStyle(
+                color: _green,
+                fontWeight: FontWeight.w800,
               ),
-              const SizedBox(height: 10),
-              for (final (status, qty, label, icon) in options)
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 8),
-                  child: SizedBox(
-                    width: double.infinity,
-                    child: FilledButton.icon(
-                      onPressed: () {
-                        _saveAttendance(s, status, qty, entryDate);
-                        Navigator.pop(ctx);
-                        _snack(
-                          context,
-                          'Attendance saved / حاضری لگ گئی: '
-                          '${s.name} — ${_statusLabel(status)}',
-                        );
-                      },
-                      style: FilledButton.styleFrom(
-                        backgroundColor: current == status ? _gold : _green,
-                        foregroundColor: current == status
-                            ? _ink
-                            : Colors.white,
-                        padding: const EdgeInsets.symmetric(vertical: 12),
-                      ),
-                      icon: Icon(icon),
-                      label: Text(
-                        '$label  (${_days(qty)} day / دن)',
-                        style: const TextStyle(fontWeight: FontWeight.w700),
+            ),
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                EntryDateField(
+                  date: entryDate,
+                  onChanged: (d) => setSt(() {
+                    entryDate = d;
+                    error = null;
+                  }),
+                ),
+                const SizedBox(height: 10),
+                if (others.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 10),
+                    child: Text(
+                      existing == null
+                          ? 'Attendance already marked for this date '
+                                '(${_statusLabel(others.first.dest ?? '')}). '
+                                'Saving will replace it — days will not '
+                                'be double-counted.\n'
+                                'اس تاریخ کی حاضری پہلے سے لگی ہے۔ محفوظ کرنے '
+                                'پر وہ بدل جائے گی، دن دو بار نہیں گنا جائے گا۔'
+                          : 'Attendance already exists on this date. '
+                                'Choose another date or delete that entry '
+                                'first — one attendance per day.\n'
+                                'اس تاریخ پر حاضری پہلے سے ہے۔ دوسری تاریخ '
+                                'چنیں یا پہلے وہ انٹری حذف کریں۔',
+                      style: const TextStyle(
+                        color: Colors.orange,
+                        fontWeight: FontWeight.w700,
                       ),
                     ),
                   ),
-                ),
-            ],
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx),
-              child: const Text('Cancel / منسوخ'),
+                for (final (status, qty, label, icon) in options)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child: SizedBox(
+                      width: double.infinity,
+                      child: FilledButton.icon(
+                        onPressed: () {
+                          if (existing != null && others.isNotEmpty) {
+                            setSt(
+                              () => error =
+                                  'One attendance per day / '
+                                  'ایک دن کی ایک ہی حاضری',
+                            );
+                            return;
+                          }
+                          if (existing != null) {
+                            store.updateEntry(
+                              _copy(
+                                existing,
+                                date: entryDate,
+                                qty: qty,
+                                dest: status,
+                                note: _statusLabel(status),
+                              ),
+                            );
+                          } else {
+                            _saveAttendance(s, status, qty, entryDate);
+                          }
+                          Navigator.pop(ctx);
+                          _snack(
+                            context,
+                            'Attendance saved / حاضری لگ گئی: '
+                            '${s.name} — ${_statusLabel(status)}',
+                          );
+                        },
+                        style: FilledButton.styleFrom(
+                          backgroundColor: current == status ? _gold : _green,
+                          foregroundColor: current == status
+                              ? _ink
+                              : Colors.white,
+                          padding: const EdgeInsets.symmetric(vertical: 12),
+                        ),
+                        icon: Icon(icon),
+                        label: Text(
+                          '$label  (${_days(qty)} day / دن)',
+                          style: const TextStyle(fontWeight: FontWeight.w700),
+                        ),
+                      ),
+                    ),
+                  ),
+                if (error != null)
+                  Text(
+                    error!,
+                    style: const TextStyle(
+                      color: Colors.red,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+              ],
             ),
-          ],
-        ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(ctx),
+                child: const Text('Cancel / منسوخ'),
+              ),
+            ],
+          );
+        },
       ),
     );
   }
 
   void _saveAttendance(Staff s, String status, double qty, String entryDate) {
-    // Ek date ki ek hi attendance: purani hata kar nayi lagao,
-    // warna present days double ginay jayenge.
+    // Ek date ki ek hi attendance: purani (chahe kitni bhi duplicate
+    // hon) hata kar nayi lagao, warna present days double ginay jayenge.
     final old = store.entries
         .where(
           (e) =>
@@ -539,14 +896,19 @@ class StaffCard extends StatelessWidget {
     BuildContext context,
     Staff s, {
     required bool isAdvance,
+    DairyEntry? existing,
   }) {
-    final amountCtl = TextEditingController();
-    final noteCtl = TextEditingController();
+    final amountCtl = TextEditingController(
+      text: existing == null ? '' : existing.total.toStringAsFixed(0),
+    );
+    final noteCtl = TextEditingController(text: existing?.note ?? '');
     String? error;
-    String entryDate = date;
-    final title = isAdvance
-        ? 'Advance / ایڈوانس دیں'
-        : 'Salary Pay / تنخواہ دیں';
+    String entryDate = existing?.date ?? date;
+    final title = existing != null
+        ? (isAdvance
+              ? 'Edit Advance / ایڈوانس تبدیل کریں'
+              : 'Edit Salary / تنخواہ تبدیل کریں')
+        : (isAdvance ? 'Advance / ایڈوانس دیں' : 'Salary Pay / تنخواہ دیں');
     showDialog<void>(
       context: context,
       builder: (ctx) => StatefulBuilder(
@@ -611,39 +973,71 @@ class StaffCard extends StatelessWidget {
                 }
                 final note = noteCtl.text.trim();
                 final now = DateTime.now().toIso8601String();
-                // Asal staff entry (hisab isi se banta hai).
-                store.addEntry(
-                  DairyEntry(
-                    id: _newId(),
-                    date: entryDate,
-                    type: isAdvance ? EType.staffAdvance : EType.staffSalary,
-                    amount: amount,
-                    customerId: s.id,
-                    note: note,
-                    createdAt: now,
-                  ),
-                );
-                // Mirror: farm expense, taake kharcha farm hisab mein aaye.
                 final mirrorNote =
                     '${isAdvance ? 'Staff Advance / عملہ ایڈوانس' : 'Staff Salary / عملہ تنخواہ'}: '
                     '${s.name}${note.isEmpty ? '' : ' - $note'}';
-                store.addEntry(
-                  DairyEntry(
-                    id: _newId(),
-                    date: entryDate,
-                    type: EType.expense,
-                    amount: amount,
-                    customerId: s.id,
-                    dest: 'farm',
-                    note: mirrorNote,
-                    createdAt: now,
-                  ),
-                );
+                var mirrorNote2 = '';
+                if (existing != null) {
+                  // Edit: asal entry + mirror expense dono update.
+                  // Mirror pehle dhoondo (purani amount/date se match).
+                  final mirror = _mirrorOf(existing);
+                  store.updateEntry(
+                    _copy(
+                      existing,
+                      date: entryDate,
+                      amount: amount,
+                      note: note,
+                    ),
+                  );
+                  if (mirror != null) {
+                    store.updateEntry(
+                      _copy(
+                        mirror,
+                        date: entryDate,
+                        amount: amount,
+                        note: mirrorNote,
+                      ),
+                    );
+                  } else {
+                    mirrorNote2 =
+                        ' (farm expense mirror not found — check '
+                        'expenses / فارم خرچہ نہیں ملا، خرچے چیک کریں)';
+                  }
+                } else {
+                  final id = _newId();
+                  // Asal staff entry (hisab isi se banta hai).
+                  store.addEntry(
+                    DairyEntry(
+                      id: id,
+                      date: entryDate,
+                      type: isAdvance ? EType.staffAdvance : EType.staffSalary,
+                      amount: amount,
+                      customerId: s.id,
+                      note: note,
+                      createdAt: now,
+                    ),
+                  );
+                  // Mirror: farm expense, id/refId se linked.
+                  store.addEntry(
+                    DairyEntry(
+                      id: '$id-expense',
+                      date: entryDate,
+                      type: EType.expense,
+                      amount: amount,
+                      customerId: s.id,
+                      dest: 'farm',
+                      note: mirrorNote,
+                      createdAt: now,
+                      refId: id,
+                    ),
+                  );
+                }
                 Navigator.pop(ctx);
                 _snack(
                   context,
-                  '${isAdvance ? 'Advance' : 'Salary'} saved / محفوظ ہو گیا: '
-                  '${s.name} — ${_rs(amount)}',
+                  '${isAdvance ? 'Advance' : 'Salary'} '
+                  '${existing != null ? 'updated / تبدیل ہو گیا' : 'saved / محفوظ ہو گیا'}: '
+                  '${s.name} — ${_rs(amount)}$mirrorNote2',
                 );
               },
               child: const Text('Save / محفوظ کریں'),

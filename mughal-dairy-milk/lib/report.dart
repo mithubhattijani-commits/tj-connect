@@ -34,15 +34,18 @@ String buildDailyReport(DairyStore store, String date) {
       .where((e) => e.type == EType.chillerOut && e.dest == dest)
       .fold(0.0, (a, e) => a + e.qty);
   b.writeln(
-    'Chiller Out To / چلر سے گیا: Shop 1 ${_kg(outTo('shop1'))}, '
-    'Shop 2 ${_kg(outTo('shop2'))}, Khata ${_kg(outTo('khata'))}, '
+    'Chiller Out To / چلر سے گیا: Shop ${_kg(outTo('shop1'))}, '
+    '${outTo('shop2') > 0 ? 'Shop2 purana/history ${_kg(outTo('shop2'))}, ' : ''}Khata ${_kg(outTo('khata'))}, '
     'Dahi ${_kg(outTo('dahi'))}',
   );
   b.writeln('');
 
   // Shops
-  for (final shop in [1, 2]) {
-    b.writeln('Shop $shop:');
+  for (final shop in [
+    1,
+    if (store.shopReceived(date, 2) > 0 || store.shopSaleAmount(date, 2) > 0) 2,
+  ]) {
+    b.writeln(shop == 1 ? 'Shop:' : 'Shop2 purana/history:');
     b.writeln(
       '  Received / آیا: ${_kg(store.shopReceived(date, shop))} '
       '(Morning ${_kg(store.shopReceivedSession(date, shop, 'subah'))}, '
@@ -150,8 +153,8 @@ String buildDailyReport(DairyStore store, String date) {
   b.writeln(
     'Expenses / خرچے: ${_rs(store.expenses(date))} '
     '(Farm ${_rs(store.expensesFor(date, dest: 'farm'))}, '
-    'Shop1 ${_rs(store.expensesFor(date, dest: 'shop1'))}, '
-    'Shop2 ${_rs(store.expensesFor(date, dest: 'shop2'))}, '
+    'Shop ${_rs(store.expensesFor(date, dest: 'shop1'))}, '
+    '${store.expensesFor(date, dest: 'shop2') > 0 ? 'Shop2 purana/history ${_rs(store.expensesFor(date, dest: 'shop2'))}, ' : ''}'
     'General ${_rs(store.expensesFor(date, dest: 'general'))})',
   );
   for (final e in store.expenseEntries(date)) {

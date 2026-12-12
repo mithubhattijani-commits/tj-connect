@@ -13,6 +13,8 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/widgets.dart';
+
 import 'store.dart';
 
 class DairySync {
@@ -26,18 +28,93 @@ class DairySync {
   static Timer? _debounce;
   static bool _running = false;
   static bool _queued = false;
+  static bool _checkingNet = false;
+  static _ResumeObserver? _observer;
 
-  static void start(DairyStore store) {
+  /// Aakhri connectivity check ka nateeja (null = abhi check nahi hua).
+  static bool? lastKnownOnline;
+  static DateTime? lastConnectivityCheckAt;
+  static bool get isOnline => lastKnownOnline ?? false;
+
+  /// Bina kisi nayi dependency ke internet check: server host ka DNS
+  /// lookup. Offline ho to lookup fail/timeout hota hai.
+  static Future<bool> hasInternet({
+    Duration timeout = const Duration(seconds: 3),
+  }) async {
+    if (_checkingNet) return lastKnownOnline ?? false;
+    _checkingNet = true;
+    try {
+      final result = await InternetAddress.lookup('nigraantv.xyz')
+          .timeout(timeout);
+      lastKnownOnline = result.isNotEmpty && result.first.rawAddress.isNotEmpty;
+    } catch (_) {
+      lastKnownOnline = false;
+    } finally {
+      _checkingNet = false;
+      lastConnectivityCheckAt = DateTime.now();
+    }
+    return lastKnownOnline ?? false;
+  }
+
+  static void start(
+    DairyStore store, {
+    Duration pollInterval = const Duration(seconds: 15),
+  }) {
     _store = store;
+    store.ensureDeviceId();
     store.onLocalChange = () {
       _debounce?.cancel();
       _debounce = Timer(const Duration(seconds: 2), syncNow);
     };
+    // App resume par auto-sync (coordinator chahe to onAppResumed()
+    // khud bhi bula sakta hai, dono safe hain).
+    try {
+      _observer ??= _ResumeObserver();
+      WidgetsBinding.instance.addObserver(_observer!);
+    } catch (_) {
+      // Binding na ho (test) to periodic + manual hook kaafi hai.
+    }
     syncNow();
     _poll?.cancel();
-    // Doosre mobile ki entry ~15 second ke andar yahan aa jati hai.
-    _poll = Timer.periodic(const Duration(seconds: 15), (_) => syncNow());
+    // Periodic check: internet wapas aate hi (offline -> online)
+    // foran sync; online rahe to doosre mobile ki entry ~15 second
+    // ke andar yahan aa jati hai.
+    _poll = Timer.periodic(pollInterval, (_) => checkAndSync());
   }
+
+  static void stop() {
+    _poll?.cancel();
+    _poll = null;
+    _debounce?.cancel();
+    _debounce = null;
+    try {
+      if (_observer != null) {
+        WidgetsBinding.instance.removeObserver(_observer!);
+      }
+    } catch (_) {}
+    _observer = null;
+    _store?.onLocalChange = null;
+    _store = null;
+  }
+
+  /// Internet check karke sync karo. Offline ho to sync try nahi hoti,
+  /// data mobile mein rehta hai aur agla periodic check phir dekhega.
+  static Future<bool> checkAndSync() async {
+    final online = await hasInternet();
+    if (!online) {
+      _store?.setSyncStatus('Sync waiting for internet / انٹرنیٹ کا انتظار ہے');
+      return false;
+    }
+    // Online hai (ya internet abhi wapas aaya hai): foran sync.
+    return syncNow();
+  }
+
+  /// Resume hook API: coordinator lifecycle observer se bula sakta hai
+  /// (start() khud bhi observer lagata hai). Internet ho to sync.
+  static Future<bool> onAppResumed() => checkAndSync();
+
+  /// Internet wapas aane ki khabar mile to ye bulao.
+  static Future<bool> onConnectivityRestored() => checkAndSync();
 
   static Future<bool> syncNow() async {
     final store = _store;
@@ -58,7 +135,7 @@ class DairySync {
         final merged = store.exportSyncJson();
         // Kuch naya na ho to upload na karo (KV free writes bachao).
         if (data is Map<String, dynamic> &&
-            jsonEncode(merged) == jsonEncode(data)) {
+            jsonEncode(_comparable(merged)) == jsonEncode(_comparable(data))) {
           ok = true;
           break;
         }
@@ -75,6 +152,7 @@ class DairySync {
     } finally {
       _running = false;
     }
+    lastKnownOnline = ok ? true : lastKnownOnline;
     store.setSyncStatus(
       ok
           ? 'Sync ON — sab mobiles par data same / سب موبائل پر ڈیٹا ایک جیسا'
@@ -87,6 +165,9 @@ class DairySync {
     }
     return ok;
   }
+
+  static Map<String, dynamic> _comparable(Map<String, dynamic> data) =>
+      Map<String, dynamic>.from(data)..remove('deviceId');
 
   static Future<Map<String, dynamic>?> _get() async {
     final client = HttpClient()
@@ -124,6 +205,16 @@ class DairySync {
       return null;
     } finally {
       client.close(force: true);
+    }
+  }
+}
+
+/// App foreground/resume par auto-sync trigger.
+class _ResumeObserver with WidgetsBindingObserver {
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      unawaited(DairySync.onAppResumed());
     }
   }
 }

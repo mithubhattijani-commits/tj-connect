@@ -14,8 +14,9 @@ import 'store.dart';
 ///
 /// Every purchase also writes a mirror expense entry (dest 'farm') so the
 /// farm kharcha / profit hisaab includes wanda cost automatically. The
-/// mirror entry id is purchaseId + '-expense'; deleting the purchase from
-/// this card deletes the mirror too.
+/// mirror entry id is purchaseId + '-expense' (refId = purchaseId);
+/// editing/deleting the purchase updates/deletes the mirror too.
+/// Entry tile tap = edit dialog (kg/amount/date) via store.updateEntry.
 class WandaCard extends StatelessWidget {
   const WandaCard({super.key, required this.store, required this.date});
 
@@ -73,6 +74,7 @@ class WandaCard extends StatelessWidget {
                         ),
                       ),
                       IconButton(
+                        visualDensity: VisualDensity.compact,
                         tooltip: 'Low-stock alert level / کم اسٹاک الرٹ',
                         icon: const Icon(Icons.notifications_active_outlined),
                         color: _green,
@@ -188,30 +190,18 @@ class WandaCard extends StatelessWidget {
                   const SizedBox(height: 12),
                   Row(
                     children: [
-                      Expanded(
-                        child: FilledButton.icon(
-                          style: FilledButton.styleFrom(
-                            backgroundColor: _green,
-                            foregroundColor: Colors.white,
-                            padding: const EdgeInsets.symmetric(vertical: 14),
-                          ),
-                          onPressed: () => _purchaseDialog(context),
-                          icon: const Icon(Icons.add_shopping_cart),
-                          label: const Text('Purchase / خریداری'),
-                        ),
+                      _smallBtn(
+                        Icons.add_shopping_cart,
+                        'Purchase\nخریداری',
+                        filled: true,
+                        onTap: () => _purchaseDialog(context),
                       ),
                       const SizedBox(width: 10),
-                      Expanded(
-                        child: OutlinedButton.icon(
-                          style: OutlinedButton.styleFrom(
-                            foregroundColor: _green,
-                            side: const BorderSide(color: _gold, width: 1.5),
-                            padding: const EdgeInsets.symmetric(vertical: 14),
-                          ),
-                          onPressed: () => _usageDialog(context),
-                          icon: const Icon(Icons.outbox_outlined),
-                          label: const Text('Usage / استعمال'),
-                        ),
+                      _smallBtn(
+                        Icons.outbox_outlined,
+                        'Usage\nاستعمال',
+                        filled: false,
+                        onTap: () => _usageDialog(context),
                       ),
                     ],
                   ),
@@ -295,6 +285,7 @@ class WandaCard extends StatelessWidget {
     return ListTile(
       dense: true,
       contentPadding: EdgeInsets.zero,
+      onTap: () => _editDialog(context, e),
       leading: CircleAvatar(
         radius: 16,
         backgroundColor: isIn ? _green : _gold,
@@ -308,10 +299,22 @@ class WandaCard extends StatelessWidget {
       subtitle: sub.isEmpty
           ? null
           : Text(sub, style: const TextStyle(fontWeight: FontWeight.w800)),
-      trailing: IconButton(
-        tooltip: 'Delete / حذف کریں',
-        icon: const Icon(Icons.delete_outline, color: Colors.red),
-        onPressed: () => _confirmDelete(context, e),
+      trailing: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          IconButton(
+            visualDensity: VisualDensity.compact,
+            tooltip: 'Edit / تبدیل کریں',
+            icon: const Icon(Icons.edit_outlined, size: 20, color: _green),
+            onPressed: () => _editDialog(context, e),
+          ),
+          IconButton(
+            visualDensity: VisualDensity.compact,
+            tooltip: 'Delete / حذف کریں',
+            icon: const Icon(Icons.delete_outline, size: 20, color: Colors.red),
+            onPressed: () => _confirmDelete(context, e),
+          ),
+        ],
       ),
     );
   }
@@ -344,8 +347,242 @@ class WandaCard extends StatelessWidget {
       ),
     );
     if (ok != true) return;
+    DairyEntry? mirror;
+    for (final x in store.entries) {
+      if (x.id == '${e.id}-expense' || x.refId == e.id) mirror = x;
+    }
     store.deleteEntry(e.id);
-    if (isIn) store.deleteEntry('${e.id}-expense');
+    if (mirror != null) store.deleteEntry(mirror.id);
+    if (!context.mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: const Text('Entry deleted / انٹری حذف ہو گئی'),
+        action: SnackBarAction(
+          label: 'Undo / واپس',
+          // Naya id: purana id delete-tombstone mein hai, sync use
+          // dobara hata deta. Data wohi wapas aata hai.
+          onPressed: () {
+            final nid = _newId();
+            store.addEntry(_copy(e, id: nid));
+            if (mirror != null) {
+              store.addEntry(_copy(mirror, id: '$nid-expense', refId: nid));
+            }
+          },
+        ),
+      ),
+    );
+  }
+
+  /// Entry ki copy, kuch fields badal kar (id/refId/date/qty/rate/amount/note).
+  DairyEntry _copy(
+    DairyEntry e, {
+    String? id,
+    String? refId,
+    String? date,
+    double? qty,
+    double? rate,
+    double? amount,
+    String? note,
+  }) => DairyEntry(
+    id: id ?? e.id,
+    date: date ?? e.date,
+    type: e.type,
+    qty: qty ?? e.qty,
+    rate: rate ?? e.rate,
+    amount: amount ?? e.amount,
+    shop: e.shop,
+    customerId: e.customerId,
+    dest: e.dest,
+    session: e.session,
+    milkUsed: e.milkUsed,
+    note: note ?? e.note,
+    createdAt: e.createdAt,
+    updatedAt: e.updatedAt,
+    payMode: e.payMode,
+    refId: refId ?? e.refId,
+  );
+
+  Widget _smallBtn(
+    IconData icon,
+    String label, {
+    required bool filled,
+    required VoidCallback onTap,
+  }) {
+    return InkWell(
+      borderRadius: BorderRadius.circular(12),
+      onTap: onTap,
+      child: Container(
+        width: 84,
+        padding: const EdgeInsets.symmetric(vertical: 8),
+        decoration: BoxDecoration(
+          color: filled ? _green : _gold.withValues(alpha: 0.15),
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: _gold, width: 1.2),
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icon, size: 22, color: filled ? _gold : _green),
+            const SizedBox(height: 2),
+            Text(
+              label,
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                fontSize: 11,
+                height: 1.15,
+                fontWeight: FontWeight.w800,
+                color: filled ? Colors.white : _green,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// Tile tap par edit: kg / amount (purchase) / date / note.
+  /// store.updateEntry(entry) — mirror expense bhi saath update.
+  Future<void> _editDialog(BuildContext context, DairyEntry e) async {
+    final isIn = e.type == EType.wandaIn;
+    final kgCtl = TextEditingController(text: _num(e.qty));
+    final amtCtl = TextEditingController(text: _num(e.total));
+    final noteCtl = TextEditingController(text: e.note);
+    String? error;
+    String entryDate = e.date;
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setSt) => AlertDialog(
+          title: Text(
+            isIn
+                ? 'Edit Purchase / خریداری تبدیل کریں'
+                : 'Edit Usage / استعمال تبدیل کریں',
+          ),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                EntryDateField(
+                  date: entryDate,
+                  onChanged: (d) => setSt(() => entryDate = d),
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: kgCtl,
+                  autofocus: true,
+                  keyboardType: const TextInputType.numberWithOptions(
+                    decimal: true,
+                  ),
+                  inputFormatters: [_decimalInput],
+                  decoration: const InputDecoration(
+                    labelText: 'Quantity (kg) / مقدار (کلو)',
+                    suffixText: 'kg',
+                  ),
+                  onChanged: (_) => setSt(() => error = null),
+                ),
+                if (isIn) ...[
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: amtCtl,
+                    keyboardType: const TextInputType.numberWithOptions(
+                      decimal: true,
+                    ),
+                    inputFormatters: [_decimalInput],
+                    decoration: const InputDecoration(
+                      labelText: 'Total Amount (Rs) / کل رقم',
+                      prefixText: 'Rs ',
+                    ),
+                    onChanged: (_) => setSt(() => error = null),
+                  ),
+                ],
+                const SizedBox(height: 10),
+                TextField(
+                  controller: noteCtl,
+                  decoration: const InputDecoration(
+                    labelText: 'Note (optional) / نوٹ',
+                  ),
+                ),
+                if (error != null) ...[
+                  const SizedBox(height: 10),
+                  Text(
+                    error!,
+                    style: const TextStyle(
+                      color: Colors.red,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('Cancel / منسوخ'),
+            ),
+            FilledButton(
+              style: FilledButton.styleFrom(backgroundColor: _green),
+              onPressed: () {
+                final kg = double.tryParse(kgCtl.text.trim()) ?? 0;
+                final amount = isIn
+                    ? (double.tryParse(amtCtl.text.trim()) ?? -1)
+                    : 0.0;
+                if (kg <= 0 || amount < 0) {
+                  setSt(
+                    () => error =
+                        'Enter correct kg and amount / '
+                        'درست کلو اور رقم لکھیں',
+                  );
+                  return;
+                }
+                final note = noteCtl.text.trim();
+                final rate = isIn && kg > 0 ? amount / kg : e.rate;
+                store.updateEntry(
+                  _copy(
+                    e,
+                    date: entryDate,
+                    qty: kg,
+                    rate: rate,
+                    amount: amount,
+                    note: note,
+                  ),
+                );
+                // Mirror farm expense bhi wohi kg/amount/date par.
+                // (store.updateEntry refId mirror bhi karta hai; yeh
+                // purani entries ke liye hai jin par refId nahi tha.)
+                for (final x in store.entries.toList()) {
+                  if (x.id == '${e.id}-expense' || x.refId == e.id) {
+                    store.updateEntry(
+                      _copy(
+                        x,
+                        date: entryDate,
+                        qty: kg,
+                        rate: rate,
+                        amount: amount,
+                        note:
+                            'Wanda purchase ${_num(kg)} kg @ '
+                            'Rs ${_num(rate)}/kg'
+                            '${note.isEmpty ? '' : ' - $note'}',
+                      ),
+                    );
+                  }
+                }
+                Navigator.pop(ctx);
+                if (context.mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(
+                      content: Text('Entry updated / انٹری تبدیل ہو گئی'),
+                    ),
+                  );
+                }
+              },
+              child: const Text('Save / محفوظ کریں'),
+            ),
+          ],
+        ),
+      ),
+    );
+    _disposeLater([kgCtl, amtCtl, noteCtl]);
   }
 
   Future<void> _purchaseDialog(BuildContext context) async {
@@ -486,6 +723,7 @@ class WandaCard extends StatelessWidget {
                           'Rs ${_num(rate)}/kg'
                           '${note.isEmpty ? '' : ' - $note'}',
                       createdAt: now,
+                      refId: id,
                     ),
                   );
                   Navigator.pop(ctx);
@@ -497,9 +735,7 @@ class WandaCard extends StatelessWidget {
         },
       ),
     );
-    kgCtl.dispose();
-    rateCtl.dispose();
-    noteCtl.dispose();
+    _disposeLater([kgCtl, rateCtl, noteCtl]);
   }
 
   Future<void> _usageDialog(BuildContext context) async {
@@ -612,8 +848,7 @@ class WandaCard extends StatelessWidget {
         },
       ),
     );
-    kgCtl.dispose();
-    noteCtl.dispose();
+    _disposeLater([kgCtl, noteCtl]);
   }
 
   Future<void> _thresholdDialog(BuildContext context) async {
@@ -680,7 +915,7 @@ class WandaCard extends StatelessWidget {
         ),
       ),
     );
-    ctl.dispose();
+    _disposeLater([ctl]);
   }
 }
 
@@ -693,3 +928,12 @@ String _num(double v) =>
     v == v.roundToDouble() ? '${v.round()}' : v.toStringAsFixed(1);
 
 String _kg(double v) => '${_num(v)} kg';
+
+/// Dialog exit animation khatam honay ke baad controllers dispose karo.
+void _disposeLater(List<TextEditingController> ctls) {
+  Future<void>.delayed(const Duration(milliseconds: 350), () {
+    for (final c in ctls) {
+      c.dispose();
+    }
+  });
+}

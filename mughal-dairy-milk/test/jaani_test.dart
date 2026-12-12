@@ -21,7 +21,7 @@ void main() {
   test('Jaani shop2 kharcha', () {
     final c = parseAssistantCommand('Jaani shop 2 bijli kharcha 2000 rupay');
     expect(c.intent, AssistantIntent.expense);
-    expect(c.dest, 'shop2');
+    expect(c.dest, 'shop1');
     expect(c.amount, 2000);
   });
 }

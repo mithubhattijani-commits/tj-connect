@@ -7,9 +7,29 @@ void main() {
     final s = DairyStore()
       ..customers = [Customer(id: 'c1', name: 'Ali', rate: 180)]
       ..entries = [
-        DairyEntry(id: '1', date: '2026-12-09', type: EType.khataSale, qty: 10, rate: 180, customerId: 'c1'),
-        DairyEntry(id: '2', date: '2026-12-11', type: EType.khataSale, qty: 5, rate: 165, customerId: 'c1'),
-        DairyEntry(id: '3', date: '2026-12-11', type: EType.payment, amount: 1000, customerId: 'c1'),
+        DairyEntry(
+          id: '1',
+          date: '2026-12-09',
+          type: EType.khataSale,
+          qty: 10,
+          rate: 180,
+          customerId: 'c1',
+        ),
+        DairyEntry(
+          id: '2',
+          date: '2026-12-11',
+          type: EType.khataSale,
+          qty: 5,
+          rate: 165,
+          customerId: 'c1',
+        ),
+        DairyEntry(
+          id: '3',
+          date: '2026-12-11',
+          type: EType.payment,
+          amount: 1000,
+          customerId: 'c1',
+        ),
       ];
     expect(s.customerTotalMilk('c1', '2026-12-11'), 15);
     expect(s.customerTotalAmount('c1', '2026-12-11'), 2625);
@@ -21,9 +41,29 @@ void main() {
     final s = DairyStore()..lastChillerClearDate = '2026-12-08';
     s.entries = [
       DairyEntry(id: '1', date: '2026-12-09', type: EType.chillerIn, qty: 100),
-      DairyEntry(id: '2', date: '2026-12-10', type: EType.chillerOut, qty: 80, dest: 'shop1'),
-      DairyEntry(id: '3', date: '2026-12-11', type: EType.shopSale, qty: 50, rate: 180, shop: 1),
-      DairyEntry(id: '4', date: '2026-12-11', type: EType.khataSale, qty: 10, rate: 160, customerId: 'c1'),
+      DairyEntry(
+        id: '2',
+        date: '2026-12-10',
+        type: EType.chillerOut,
+        qty: 80,
+        dest: 'shop1',
+      ),
+      DairyEntry(
+        id: '3',
+        date: '2026-12-11',
+        type: EType.shopSale,
+        qty: 50,
+        rate: 180,
+        shop: 1,
+      ),
+      DairyEntry(
+        id: '4',
+        date: '2026-12-11',
+        type: EType.khataSale,
+        qty: 10,
+        rate: 160,
+        customerId: 'c1',
+      ),
     ];
     expect(s.chillerClearDue('2026-12-10'), isFalse);
     expect(s.chillerClearDue('2026-12-11'), isTrue);

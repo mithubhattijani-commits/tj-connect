@@ -64,8 +64,8 @@ void main() {
       expect(c.intent, AssistantIntent.chillerOut);
       expect(c.qtyKg, 25);
       expect(c.session, AssistantSession.dopahar);
-      expect(c.shop, 2);
-      expect(c.dest, 'shop2');
+      expect(c.shop, 1);
+      expect(c.dest, 'shop1');
     });
 
     test('chiller out shaam urdu script', () {
@@ -111,14 +111,14 @@ void main() {
     test('shop2 chipka hua + rate words mein', () {
       final c = parse('shop2 par bees kilo aik sau assi rate becha');
       expect(c.intent, AssistantIntent.shopSale);
-      expect(c.shop, 2);
+      expect(c.shop, 1);
       expect(c.qtyKg, 20);
       expect(c.rate, 180);
     });
 
     test('doosri dukaan + 200 rate', () {
       final c = parse('doosri dukaan par 10 kilo 200 rate farokht');
-      expect(c.shop, 2);
+      expect(c.shop, 1);
       expect(c.rate, 200);
       expect(c.totalAmount, 2000);
     });
@@ -326,7 +326,7 @@ void main() {
       expect(conf.title, 'Shop sale');
       expect(conf.requiresConfirmation, isTrue);
       expect(conf.isComplete, isTrue);
-      expect(conf.summary, contains('Shop: 1'));
+      expect(conf.summary, contains('Shop •'));
       expect(conf.summary, contains('Miqdar: 20 kg'));
       expect(conf.summary, contains('Rate: Rs 180/kg'));
       expect(conf.summary, contains('Raqam: Rs 3600'));
@@ -345,8 +345,8 @@ void main() {
       final m = c.toEntryMap();
       expect(m['type'], 'chillerOut');
       expect(m['qty'], 25);
-      expect(m['shop'], 2);
-      expect(m['dest'], 'shop2');
+      expect(m['shop'], 1);
+      expect(m['dest'], 'shop1');
       expect(m['session'], 'shaam');
     });
 
