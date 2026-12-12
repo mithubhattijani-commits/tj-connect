@@ -81,7 +81,7 @@ void main() {
     expect(
       r,
       contains(
-        'Shop 1:\n  Received / آیا: 40.0 kg (Morning 0.0 kg, Afternoon 0.0 kg, Evening 0.0 kg)\n'
+        'Shop:\n  Received / آیا: 40.0 kg (Morning 0.0 kg, Afternoon 0.0 kg, Evening 0.0 kg)\n'
         '  Sold / سیل: 30.0 kg\n    Rs 180: 20.0 kg = Rs 3600\n    Rs 200: 10.0 kg = Rs 2000\n  Remaining / بچا: 23.0 kg\n  Sale Amount / سیل رقم: Rs 6600',
       ),
     );
@@ -89,7 +89,7 @@ void main() {
     expect(
       r,
       contains(
-        'Shop 2:\n  Received / آیا: 30.0 kg (Morning 0.0 kg, Afternoon 0.0 kg, Evening 0.0 kg)\n'
+        'Shop2 purana/history:\n  Received / آیا: 30.0 kg (Morning 0.0 kg, Afternoon 0.0 kg, Evening 0.0 kg)\n'
         '  Sold / سیل: 25.0 kg\n    Rs 165: 15.0 kg = Rs 2475\n    Rs 170: 10.0 kg = Rs 1700\n'
         '  Remaining / بچا: 5.0 kg\n  Sale Amount / سیل رقم: Rs 4175',
       ),
@@ -118,7 +118,7 @@ void main() {
     expect(
       r,
       contains(
-        'Chiller Out To / چلر سے گیا: Shop 1 40.0 kg, Shop2 purana/history 30.0 kg, '
+        'Chiller Out To / چلر سے گیا: Shop 40.0 kg, Shop2 purana/history 30.0 kg, '
         'Khata 10.0 kg, Dahi 15.0 kg',
       ),
     );
